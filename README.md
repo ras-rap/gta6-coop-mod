@@ -1,81 +1,83 @@
-# GTA VI Co-op Mod Universal (v1.4.5 — Edição Imersão Completa)
+# GTA VI Co-op Mod Universal (v1.4.5 — Full Immersion Edition)
 
-Mod Co-op Standalone em Rust para **GTA VI (build Xbox `1.0.2.1`, Title ID `7952987A`)** rodando no **LarpCity** (e emuladores compatíveis), **100% independente** (não precisa do Menyoo-DX12, compatível com DLSS Frame Generation / Streamline, FSR 3 e Intel/AMD x86-64-v3).
+Standalone co-op mod in Rust for **GTA VI (Xbox build `1.0.2.1`, Title ID `7952987A`)** running on **LarpCity** (and compatible emulators). **100% standalone** (no Menyoo-DX12 needed, compatible with DLSS Frame Generation / Streamline, FSR 3, and Intel/AMD x86-64-v3).
+
+> English translation of the upstream README. The original Brazilian Portuguese text is kept verbatim in [`README.pt-BR.md`](README.pt-BR.md). In-game menus and notifications are still Portuguese because they are compiled into `coop_core.dll`; see [`UI-STRINGS.en.md`](UI-STRINGS.en.md) for the full label translation.
 
 ---
 
-## 🤖 Prompt Pronto para a IA do seu Amigo Instalar Automaticamente
+## 🤖 Ready-made prompt so your friend's AI installs it automatically
 
-Copie e cole o bloco abaixo na IA do PC do seu amigo (Antigravity, Cursor, Claude Code, Codex, etc.):
+Copy and paste the block below into the AI on your friend's PC (Antigravity, Cursor, Claude Code, Codex, etc.):
 
 ```text
-Instale e configure o mod GTA VI Co-op Universal (v1.4.5) no meu PC a partir do repositório:
+Install and configure the GTA VI Co-op Universal mod (v1.4.5) on my PC from the repository:
 https://github.com/PeagaG/gta6-coop-mod
 
-Siga estes passos exatamente nesta ordem e com segurança total:
-1. Localize automaticamente a pasta do meu emulador LarpCity onde está o `larp.exe` (ex.: `C:\Larp-Oficial\bin\larp.exe` ou outra pasta no PC). Confirme se o jogo não está aberto; se estiver, me avise para fechar antes de copiar as DLLs.
-2. FAÇA PRIMEIRO UM BACKUP COMPLETO DO MEU SAVE SOLO (`data\7952987A` dentro da pasta do LarpCity, ou `%LOCALAPPDATA%\larp\data\7952987A`) em uma pasta/zip datada de backup e confirme a contagem de arquivos copiados. Nunca apague ou sobrescreva meu save original.
-3. Baixe o pacote compilado mais recente da Release `v1.4.5` em:
+Follow these steps exactly in this order, completely safely:
+1. Automatically locate the folder of my LarpCity emulator where `larp.exe` is (e.g. `C:\Larp-Oficial\bin\larp.exe` or another folder on the PC). Confirm the game is not running; if it is, tell me to close it before copying the DLLs.
+2. FIRST MAKE A FULL BACKUP OF MY SOLO SAVE (`data\7952987A` inside the LarpCity folder, or `%LOCALAPPDATA%\larp\data\7952987A`) into a dated backup folder or zip, and confirm the number of files copied. Never delete or overwrite my original save.
+3. Download the latest compiled package from the `v1.4.5` Release at:
    https://github.com/PeagaG/gta6-coop-mod/releases/latest
-   (arquivo `GTA6-Coop-Mod-v1.4.5-Windows-x64.zip`).
-4. Extraia o pacote e instale dentro da pasta `bin\` do meu LarpCity:
-   - Se já existir um `dxgi.dll` (como Menyoo-DX12 ou OptiScaler), renomeie o existente para `dxgi_chain.dll` para chain-loading transparente.
-   - Copie o `dxgi.dll` do mod para `bin\dxgi.dll`.
-   - Copie `coopStuff\coop_core.dll` para `bin\coopStuff\`. O `coop.ini` e criado sozinho no primeiro boot, com os valores padrao.
-5. Pergunte meu apelido (nome de jogador) e configure `name=` em `bin\coopStuff\coop.ini`, mantendo `relay=72.60.255.96:7777` e `room=vice6` (ou o código de sala que eu informar).
-6. Ao finalizar, confirme todos os arquivos instalados, o caminho do backup do meu save e me diga como abrir o jogo e apertar `F5` -> `Salas` -> `Atualizar Lista de Salas Online` -> `Entrar` para jogar com a animação de transição pelo céu sem fechar o jogo.
+   (file `GTA6-Coop-Mod-v1.4.5-Windows-x64.zip`).
+4. Extract the package and install it inside my LarpCity `bin\` folder:
+   - If a `dxgi.dll` already exists (such as Menyoo-DX12 or OptiScaler), rename the existing one to `dxgi_chain.dll` so it chain-loads transparently.
+   - Copy the mod's `dxgi.dll` to `bin\dxgi.dll`.
+   - Copy `coopStuff\coop_core.dll` to `bin\coopStuff\`. `coop.ini` is created by itself on first boot, with the default values.
+5. Ask for my nickname (player name) and set `name=` in `bin\coopStuff\coop.ini`, keeping `relay=72.60.255.96:7777` and `room=vice6` (or the room code I give you).
+6. When done, confirm every installed file and the path of my save backup, and tell me how to launch the game and press `F5` -> `Rooms` -> `Refresh Online Room List` -> `Join` to play with the sky transition animation without closing the game.
 ```
 
 ---
 
-## ✨ Recursos da v1.4.0 (Imersão Completa)
+## ✨ v1.4.0 features (Full Immersion)
 
-- **Carona Natural no Mesmo Carro com `Y` / `Triângulo` (Controle) ou `F` (Teclado) — SEM carro duplicado!**
-  - Ao chegar a até `5 m` do carro do seu amigo, o HUD mostra `[Y / F] Entrar de Carona com <Nome>`.
-  - Apertando **`Y` / `Triângulo` / `F`**, você entra direto no **banco do passageiro livre** (`set_ped_into_vehicle_direct` + `find_free_passenger_seat`) **sem arrancar seu amigo do volante**!
-  - No PC do motorista, o protocolo `VCP3` identifica o assento real (`veh_seat` + `riding_slot`) e senta o boneco do amigo **no banco do carona do SEU carro real**, sem criar um segundo carro duplicado!
-  - Saída limpa do veículo com ABI nativa corrigida (`BEGIN_EXIT_VEHICLE`), destravamento automático de portas e proteção na script thread para o boneco nunca tentar sair do banco sozinho.
-- **Nametags 3D Flutuantes sobre a Cabeça do Amigo (`GET_SCREEN_COORD_FROM_WORLD_COORD`):**
-  - Exibe nome real + distância (`Lucia • 12m`, `[CARONA]`, `[CARRO]`, `[CAIDO - F11/Y]`) flutuando exatamente acima da cabeça de cada parceiro (oculta automaticamente fora da tela, em cutscenes e quando o jogo perde foco).
-- **Combate, Tiros Reais & Viaturas da Polícia Replicadas:**
-  - Tiros reais sincronizados (`CoopEvent::Shot` + `WorldProbe` raycast de física), fazendo o parceiro mirar/atirar na direção certa e aplicando dano real nos NPCs/policiais no Host!
-  - **Viaturas da Polícia (com sirene ligada!) e Veículos próximos do Host** agora são replicados ao vivo no Cliente (além dos até 24 NPCs/Policiais a pé).
-- **Reaproveitamento do Parceiro da História + Proteção de Cutscenes & Clima/Hora Exatos:**
-  - Reaproveita automaticamente a Lucia/Jason da história se já estiver na cena (evitando duas Lucias duplicadas).
-  - Detecta `IS_CUTSCENE_ACTIVE` e telas de loading/fade para pausar teleporte/clima/nametags e nunca quebrar cutscenes.
-  - Sincronia exata de relógio (`h:m:s`) e mistura de clima (`GET_CURR_WEATHER_STATE` + `SET_CURR_WEATHER_STATE`) direto pela script thread.
-- **Suporte Nativo a Controle Xbox (XInput) / PlayStation 5 e 4 (DualSense / DualShock 4 via HID do LarpCity) + Teclado:**
-  - Abra o Menu Co-op com `F5` e navegue pelo controle (`D-Pad` navega, `A / Cruz` confirma, `B / Bola` fecha), além de `Y` (Carona / Reanimar), `X` (Pegar Bolsa no Chão) e `LB + D-Pad Esq/Dir` (Xingar / Cumprimentar).
-- **Bolsas de Dinheiro, Espólios, Joias & Coleta Real Compartilhada (`object_pool` + inventário):**
-  - Qualquer bolsa, arma, joia ou espólio dropado no chão perto de você é replicado no chão do amigo e desaparece dos dois mundos ao ser coletado com **`E` / `X`** (creditando dinheiro e itens reais com notificação oficial do GTA VI).
-  - **Bolsa de Assalto nas Costas (`Duffel Bag` 3D)** sincronizada ao vivo + opções no menu `Dupla` para dropar Bolsa de Dinheiro (`$5.000`) ou Joias/Ouro (`$2.500`).
-- **Transição Cinematográfica no Céu (`sky_cam.rs`) + Menu Visual (`F5`) 100% Nítido:**
-  - Ao entrar numa sala pelo menu `F5 → Salas`, a câmera sobe em 3 saltos para as nuvens, voa até o Host enquanto sincroniza protagonista (`Jason ↔ Lucia`), clima, hora, estrelas e NPCs, e desce direto ao lado do amigo **sem fechar o jogo**.
-  - Janelas Win32 sólidas compactas (zero `WS_EX_LAYERED` sobre a tela do jogo, zero transparência/CMD bug, zero hook em DX12/Streamline → DLSS Frame Generation intacto).
-- **Sistema de Revive com Ragdoll Real (`F11` / `Y`), Voz & Xingamentos com Resposta de NPCs, Anti-Slow-Motion (`1.0x`) e 3 Assaltos Co-op em Free Roam.**
+- **Natural ride-along in the same car with `Y` / `Triangle` (controller) or `F` (keyboard) — NO duplicated car!**
+  - When you get within `5 m` of your friend's car, the HUD shows `[Y / F] Enter as Passenger with <Name>`.
+  - Pressing **`Y` / `Triangle` / `F`** puts you straight into the **free passenger seat** (`set_ped_into_vehicle_direct` + `find_free_passenger_seat`) **without pulling your friend out of the driver's seat**!
+  - On the driver's PC, the `VCP3` protocol identifies the real seat (`veh_seat` + `riding_slot`) and seats your friend's ped **in the passenger seat of YOUR real car**, without creating a second duplicated car!
+  - Clean vehicle exit with the corrected native ABI (`BEGIN_EXIT_VEHICLE`), automatic door unlocking, and script-thread protection so the ped never tries to leave the seat by itself.
+- **Floating 3D nametags above your friend's head (`GET_SCREEN_COORD_FROM_WORLD_COORD`):**
+  - Shows real name plus distance (`Lucia • 12m`, `[CARONA]`, `[CARRO]`, `[CAIDO - F11/Y]`) floating exactly above each partner's head (auto-hidden off-screen, during cutscenes, and when the game loses focus).
+- **Combat, real shots, and replicated police cruisers:**
+  - Synced real shots (`CoopEvent::Shot` + physics `WorldProbe` raycast), making the partner aim/shoot in the right direction and dealing real damage to NPCs/cops on the Host!
+  - **Police cruisers (sirens on!) and vehicles near the Host** are now replicated live to the Client (in addition to up to 24 on-foot NPCs/cops).
+- **Story partner reuse + cutscene protection and exact weather/time:**
+  - Automatically reuses the story's Lucia/Jason if they are already in the scene (avoiding two duplicated Lucias).
+  - Detects `IS_CUTSCENE_ACTIVE` and loading/fade screens to pause teleport/weather/nametags so cutscenes never break.
+  - Exact clock sync (`h:m:s`) and weather blending (`GET_CURR_WEATHER_STATE` + `SET_CURR_WEATHER_STATE`) straight from the script thread.
+- **Native Xbox controller (XInput) / PlayStation 5 and 4 support (DualSense / DualShock 4 via LarpCity's HID) + keyboard:**
+  - Open the Co-op Menu with `F5` and navigate with the controller (`D-Pad` navigates, `A / Cross` confirms, `B / Circle` closes), plus `Y` (Ride-along / Revive), `X` (Pick Up Bag from Ground) and `LB + D-Pad Left/Right` (Curse / Greet).
+- **Money bags, loot, jewels & shared real pickup (`object_pool` + inventory):**
+  - Any bag, weapon, jewel or loot dropped on the ground near you is replicated on your friend's ground and disappears from both worlds when collected with **`E` / `X`** (crediting real money and items with the official GTA VI notification).
+  - **Heist duffel bag on your back (3D `Duffel Bag`)** synced live, plus `Duo` menu options to drop a Money Bag (`$5,000`) or Jewelry/Gold (`$2,500`).
+- **Cinematic sky transition (`sky_cam.rs`) + 100% crisp visual menu (`F5`):**
+  - When joining a room via `F5 → Rooms`, the camera rises in 3 hops to the clouds, flies to the Host while syncing protagonist (`Jason ↔ Lucia`), weather, time, stars and NPCs, then descends right next to your friend **without closing the game**.
+  - Compact solid Win32 windows (zero `WS_EX_LAYERED` over the game screen, zero transparency/CMD bug, zero hook into DX12/Streamline → DLSS Frame Generation intact).
+- **Revive system with real ragdoll (`F11` / `Y`), voice & insults with NPC replies, anti-slow-motion (`1.0x`), and 3 co-op heists in free roam.**
 
 ---
 
-## 🎮 Controles Rápidos (Teclado e Controle Xbox / PlayStation)
+## 🎮 Quick controls (keyboard and Xbox / PlayStation controller)
 
-| Teclado | Controle (Xbox / PS) | Ação |
+| Keyboard | Controller (Xbox / PS) | Action |
 | :--- | :--- | :--- |
-| **`F5`** | — (só teclado: `LB + RB` é comando do próprio jogo) | Abrir / Fechar Menu Co-op (`D-Pad`/`Analógico Esq` movem, `LB`/`RB` ou `L1`/`R1` trocam abas, `A`/`Cruz` confirma, `B`/`Bola` fecha) |
-| **`Home`** | **`LB + View/Back`** | **Ocultar / Exibir todo o Overlay** (pílula HUD, menu e nametags 3D) |
-| **`F`** | **`Y`** / **`Triângulo`** | **Carona Natural:** entrar/sair do banco do passageiro do carro do amigo (`<= 5 m`) |
-| **`E`** | **`X`** / **`Quadrado`** | Pegar Bolsa de Dinheiro / Espólio / Joias dropadas no chão |
-| **`F11`** | **`Y`** (perto de caído) | Reanimar parceiro caído / Aceitar troca `Jason ↔ Lucia` |
-| **`Ctrl + F11`** | Menu `Dupla` | Pedir troca coordenada `Jason ↔ Lucia` |
-| **`PageUp`** | **`LB + D-Pad Esq`** | Xingar / Insultar com voz real (NPC próximo responde xingando de volta!) |
-| **`PageDown`** | **`LB + D-Pad Dir`** | Cumprimentar com voz real (NPC próximo responde!) |
-| **`Ctrl + F8`** | — | Diagnóstico: salva `coopStuff\veh_dump_N.txt` com os dados do carro atual (para mapear cor/plotagem) |
-| **`F12`** | Menu `Dupla` | Entrar de carona no carro do parceiro ou ir até ele (teleporte) |
-| **`End`** | Menu `Salas` | Pausar / Reativar Co-op (voltar ao modo solo) |
-| **`Insert`** | — | Hot-Reload ao vivo de `coop_core.dll` |
+| **`F5`** | none (keyboard only: `LB + RB` is the game's own command) | Open / close the Co-op Menu (`D-Pad`/left stick move, `LB`/`RB` or `L1`/`R1` switch tabs, `A`/`Cross` confirms, `B`/`Circle` closes) |
+| **`Home`** | **`LB + View/Back`** | **Hide / show the whole overlay** (HUD pill, menu and 3D nametags) |
+| **`F`** | **`Y`** / **`Triangle`** | **Natural ride-along:** enter/leave the passenger seat of your friend's car (`<= 5 m`) |
+| **`E`** | **`X`** / **`Square`** | Pick up money bag / loot / jewels dropped on the ground |
+| **`F11`** | **`Y`** (near a downed partner) | Revive the downed partner / accept the `Jason ↔ Lucia` swap |
+| **`Ctrl + F11`** | `Duo` menu | Request a coordinated `Jason ↔ Lucia` swap |
+| **`PageUp`** | **`LB + D-Pad Left`** | Curse / insult with real voice (a nearby NPC answers with an insult!) |
+| **`PageDown`** | **`LB + D-Pad Right`** | Greet with real voice (a nearby NPC answers!) |
+| **`Ctrl + F8`** | none | Diagnostic: writes `coopStuff\veh_dump_N.txt` with the current car's data (for mapping colour/wrap) |
+| **`F12`** | `Duo` menu | Ride in your partner's car or go to them (teleport) |
+| **`End`** | `Rooms` menu | Pause / resume co-op (back to solo mode) |
+| **`Insert`** | none | Live hot-reload of `coop_core.dll` |
 
 ---
 
-## 🛠️ Compilar do Código-Fonte
+## 🛠️ Building from source
 
 ```powershell
 cargo clippy --workspace --all-targets -- -D warnings
@@ -83,29 +85,30 @@ cargo test --workspace
 cargo build --release --workspace
 ```
 
-As DLLs compiladas saem em `target\release\dxgi.dll` e `target\release\coop_core.dll`.
+The compiled DLLs land at `target\release\dxgi.dll` and `target\release\coop_core.dll`.
 
-> **Aviso Legal:** Este repositório contém **apenas código-fonte autoral em Rust e scripts auxiliares**. Nenhum arquivo, executável, asset ou dado do jogo está incluído.
+> **Legal notice:** this repository contains **only original Rust source code and helper scripts**. No game file, executable, asset, or data is included.
 
 ---
 
-## 🍴 Build do fork (`ras-rap/gta6-coop-mod`)
+## 🍴 Fork build (`ras-rap/gta6-coop-mod`)
 
-Este fork existe para ter um binário compilado a partir do código-fonte da `main`, sem depender do pacote da release original.
+This fork exists to have a binary built from the `main` source, without depending on the original author's release package.
 
-- Build: Rust `1.98.1` (`rust-toolchain.toml`), alvo `x86_64-pc-windows-msvc`, `target-cpu=x86-64-v3`, CRT estático, `cargo build --release --workspace`.
-- `.cargo/config.toml` corrigido: o original fixava `C:\Users\paulo\...\rust-lld.exe` e as libs do `.xwin-splat` no disco `D:`, caminhos que só existem na máquina do autor.
-- `cargo test --workspace` passa antes do empacotamento.
-- Pacote `GTA6-Coop-Mod-v1.4.10-Windows-x64-fork.zip` com o mesmo layout da release original.
+- Build: Rust `1.98.1` (`rust-toolchain.toml`), target `x86_64-pc-windows-msvc`, `target-cpu=x86-64-v3`, static CRT, `cargo build --release --workspace`.
+- `.cargo/config.toml` fixed: upstream pinned `C:\Users\paulo\...\rust-lld.exe` and the `.xwin-splat` libs on drive `D:`, paths that only exist on the author's machine.
+- `cargo test --workspace` passes before packaging.
+- Package `GTA6-Coop-Mod-v1.4.10-Windows-x64-fork.zip`, same layout as the original release.
+- Version strings disagree upstream: this README's title says `v1.4.5`, the feature heading says `v1.4.0`, and the strings compiled into `coop_core.dll` say `v1.4.10`. The fork release is tagged `v1.4.10` to match the code.
 
-### Instalação pela pasta `mods\` (alternativa ao `bin\dxgi.dll`)
+### Installing through the `mods\` folder (alternative to `bin\dxgi.dll`)
 
-O LarpCity carrega todo `.dll`/`.asi` de `<raiz-do-larp>\mods`, `<pasta-do-exe>\mods` e `%LOCALAPPDATA%\larp\mods`. O proxy deste mod não precisa ser a `dxgi.dll` real do processo, então:
+LarpCity loads every `.dll`/`.asi` from `<larp-root>\mods`, `<exe-dir>\mods` and `%LOCALAPPDATA%\larp\mods`. This mod's proxy does not need to be the process's real `dxgi.dll`, so:
 
 ```
 mods\dxgi.dll
 mods\coopStuff\coop_core.dll
-mods\coopStuff\coop.ini    (criado no primeiro boot)
+mods\coopStuff\coop.ini    (created on first boot)
 ```
 
-O `coopStuff` é procurado ao lado da DLL carregada, nunca em `bin\`. Não instale nas duas pastas ao mesmo tempo: seriam dois hooks `main_tick` e dois núcleos. Esta rota não foi testada pelo autor original; confira `mods\coopStuff\coop_proxy.log` procurando `game_base detectado` e `hook main_tick instalado`.
+`coopStuff` is resolved next to the loaded DLL, never in `bin\`. Do not install into both folders at once: that would be two `main_tick` hooks and two cores. The original author did not test this route; check `mods\coopStuff\coop_proxy.log` for `game_base detectado` and `hook main_tick instalado`.

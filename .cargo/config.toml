@@ -1,11 +1,6 @@
 [target.x86_64-pc-windows-msvc]
-linker = "C:\\Users\\paulo\\.rustup\\toolchains\\1.98.1-x86_64-pc-windows-msvc\\lib\\rustlib\\x86_64-pc-windows-msvc\\bin\\rust-lld.exe"
 rustflags = [
-    "-C", "linker-flavor=lld-link",
     "-C", "target-cpu=x86-64-v3",
     "-C", "target-feature=+crt-static",
-    "-C", "link-arg=/LIBPATH:D:\\Games\\.xwin-splat\\crt\\lib\\x86_64",
-    "-C", "link-arg=/LIBPATH:D:\\Games\\.xwin-splat\\sdk\\lib\\ucrt\\x86_64",
-    "-C", "link-arg=/LIBPATH:D:\\Games\\.xwin-splat\\sdk\\lib\\um\\x86_64",
     "-C", "link-arg=/IGNORE:4099",
 ]

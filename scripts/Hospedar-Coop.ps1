@@ -25,38 +25,38 @@ function Get-RoomKeyHex([string]$Code) {
 }
 
 Write-Host "=================================================" -ForegroundColor Cyan
-Write-Host "  GTA VI CO-OP - HOSPEDAR MEU MUNDO (HOST SAVE)" -ForegroundColor Cyan
+Write-Host "  GTA VI CO-OP - HOST MY WORLD (HOST SAVE)" -ForegroundColor Cyan
 Write-Host "=================================================" -ForegroundColor Cyan
 
-if (-not $PlayerName) { $PlayerName = Read-Host "Seu nome no Co-op (ex.: Paulo)" }
+if (-not $PlayerName) { $PlayerName = Read-Host "Your Co-op name (e.g. Paulo)" }
 if (-not $PlayerName) { $PlayerName = "Host" }
-if (-not $RoomCode)   { $RoomCode   = Read-Host "Codigo da sala (ex.: vice6)" }
+if (-not $RoomCode)   { $RoomCode   = Read-Host "Room code (e.g. vice6)" }
 if (-not $RoomCode)   { $RoomCode   = "vice6" }
-if (-not $RoomTitle)  { $RoomTitle  = Read-Host "Nome publico da sala (vazio = privada)" }
+if (-not $RoomTitle)  { $RoomTitle  = Read-Host "Public room name (empty = private)" }
 
 $RoomKey = Get-RoomKeyHex $RoomCode
 $SavesDir = Join-Path $LarpDir "data\7952987A\saves"
 if (-not (Test-Path -LiteralPath $SavesDir)) {
-    throw "Pasta de saves do Host nao encontrada em $SavesDir"
+    throw "Host save folder not found at $SavesDir"
 }
 
 $ZipPath = Join-Path $env:TEMP "gta6_host_save_$RoomKey.zip"
 if (Test-Path -LiteralPath $ZipPath) { Remove-Item -LiteralPath $ZipPath -Force }
 
-Write-Host "[1/3] Compactando seu save ($SavesDir)..." -ForegroundColor Yellow
+Write-Host "[1/3] Compressing your save ($SavesDir)..." -ForegroundColor Yellow
 Compress-Archive -Path $SavesDir -DestinationPath $ZipPath -CompressionLevel Optimal -Force
 $SizeKB = [math]::Round((Get-Item -LiteralPath $ZipPath).Length / 1KB, 1)
-Write-Host "      Pacote pronto: $SizeKB KB (room_key=$RoomKey)" -ForegroundColor Green
+Write-Host "      Package ready: $SizeKB KB (room_key=$RoomKey)" -ForegroundColor Green
 
 $UploadUrl = "http://${RelayHost}:${HttpPort}/save/${RoomKey}"
-Write-Host "[2/3] Enviando Save do Host para VPS ($UploadUrl)..." -ForegroundColor Yellow
+Write-Host "[2/3] Uploading Host Save to the VPS ($UploadUrl)..." -ForegroundColor Yellow
 $Bytes = [System.IO.File]::ReadAllBytes($ZipPath)
 $Resp = Invoke-RestMethod -Uri $UploadUrl -Method Post -Body $Bytes -ContentType "application/zip" -Headers @{
     "X-Host-Protag" = $HostProtag
     "X-Host-Name"   = $PlayerName
 }
 Remove-Item -LiteralPath $ZipPath -Force -ErrorAction SilentlyContinue
-Write-Host "      Save publicado na VPS! sha256=$($Resp.sha256.Substring(0,16))..." -ForegroundColor Green
+Write-Host "      Save published to the VPS! sha256=$($Resp.sha256.Substring(0,16))..." -ForegroundColor Green
 
 $StuffDir = Join-Path $LarpDir "bin\coopStuff"
 New-Item -ItemType Directory -Force -Path $StuffDir | Out-Null
@@ -71,7 +71,7 @@ $JoinJson = @{
 } | ConvertTo-Json -Depth 3
 Set-Content -LiteralPath (Join-Path $StuffDir "coop_join.json") -Value $JoinJson -Encoding UTF8
 
-Write-Host "[3/3] Tudo pronto! Passe o codigo '$RoomCode' para seu amigo." -ForegroundColor Cyan
+Write-Host "[3/3] All set! Give the code '$RoomCode' to your friend." -ForegroundColor Cyan
 if (-not $NoLaunch) {
     $Launcher = Join-Path $LarpDir "bin\launch.ps1"
     if ($SeriesX) {

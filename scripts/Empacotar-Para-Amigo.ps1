@@ -26,4 +26,4 @@ if (Test-Path -LiteralPath $OutZip) { Remove-Item -LiteralPath $OutZip -Force }
 Compress-Archive -Path "$Stage\*" -DestinationPath $OutZip -CompressionLevel Optimal -Force
 Remove-Item -LiteralPath $Stage -Recurse -Force -ErrorAction SilentlyContinue
 $kb = [math]::Round((Get-Item -LiteralPath $OutZip).Length / 1KB, 1)
-Write-Host "PACOTE PRONTO PARA ENVIAR AO AMIGO: $OutZip ($kb KB)" -ForegroundColor Green
+Write-Host "PACKAGE READY TO SEND TO YOUR FRIEND: $OutZip ($kb KB)" -ForegroundColor Green

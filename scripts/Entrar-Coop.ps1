@@ -22,13 +22,13 @@ function Get-RoomKeyHex([string]$Code) {
 }
 
 Write-Host "=====================================================" -ForegroundColor Cyan
-Write-Host "  GTA VI CO-OP - ENTRAR NO MUNDO DO HOST (2o PLAYER)" -ForegroundColor Cyan
+Write-Host "  GTA VI CO-OP - JOIN THE HOST'S WORLD (2nd PLAYER)" -ForegroundColor Cyan
 Write-Host "=====================================================" -ForegroundColor Cyan
 
 try {
     $Salas = Invoke-RestMethod -Uri "http://${RelayHost}:${HttpPort}/salas" -TimeoutSec 4
     if ($Salas -and $Salas.Count -gt 0) {
-        Write-Host "`nSalas publicas ativas agora:" -ForegroundColor Green
+        Write-Host "`nPublic rooms online right now:" -ForegroundColor Green
         foreach ($s in $Salas) {
             $svTag = if ($s.tem_save) { "SAVE OK ($($s.save_kb) KB, Host=$($s.host_protag))" } else { "sem save" }
             Write-Host "  - $($s.sala) | Host: $($s.host) | [$($s.online)/$($s.max)] | $svTag"
@@ -37,9 +37,9 @@ try {
     }
 } catch {}
 
-if (-not $PlayerName) { $PlayerName = Read-Host "Seu nome no Co-op (ex.: Amigo)" }
+if (-not $PlayerName) { $PlayerName = Read-Host "Your Co-op name (e.g. Amigo)" }
 if (-not $PlayerName) { $PlayerName = "Amigo" }
-if (-not $RoomCode)   { $RoomCode   = Read-Host "Codigo da sala do Host (ex.: vice6)" }
+if (-not $RoomCode)   { $RoomCode   = Read-Host "Host's room code (e.g. vice6)" }
 if (-not $RoomCode)   { $RoomCode   = "vice6" }
 
 $RoomKey = Get-RoomKeyHex $RoomCode
@@ -47,12 +47,12 @@ $DownloadUrl = "http://${RelayHost}:${HttpPort}/save/${RoomKey}"
 $ZipPath = Join-Path $env:TEMP "gta6_join_save_$RoomKey.zip"
 if (Test-Path -LiteralPath $ZipPath) { Remove-Item -LiteralPath $ZipPath -Force }
 
-Write-Host "[1/4] Baixando o Save do Host ($DownloadUrl)..." -ForegroundColor Yellow
+Write-Host "[1/4] Downloading the Host Save ($DownloadUrl)..." -ForegroundColor Yellow
 $WebResp = Invoke-WebRequest -Uri $DownloadUrl -OutFile $ZipPath -PassThru -UseBasicParsing
 $HostProtag = "$($WebResp.Headers['X-Host-Protag'])".Trim().ToLowerInvariant()
 if ($HostProtag -notin @("jason","lucia")) { $HostProtag = "jason" }
 $MyProtag = if ($HostProtag -eq "jason") { "lucia" } else { "jason" }
-Write-Host "      Save recebido! Host esta de '$HostProtag' -> voce entrara como '$MyProtag'!" -ForegroundColor Green
+Write-Host "      Save received! Host plays '$HostProtag' -> you will join as '$MyProtag'!" -ForegroundColor Green
 
 # Isolamento TOTAL do save solo: sessao Co-op usa LARP_DATA_DIR separado!
 $CoopDataRoot = Join-Path $LarpDir "data_coop_session"
@@ -62,7 +62,7 @@ if (Test-Path -LiteralPath $CoopTitleDir) {
 }
 New-Item -ItemType Directory -Force -Path $CoopTitleDir | Out-Null
 
-Write-Host "[2/4] Montando pasta isolada da sessao ($CoopDataRoot) — seu save solo NAO sera tocado..." -ForegroundColor Yellow
+Write-Host "[2/4] Setting up an isolated session folder ($CoopDataRoot); your solo save will NOT be touched..." -ForegroundColor Yellow
 Expand-Archive -Path $ZipPath -DestinationPath $CoopTitleDir -Force
 Remove-Item -LiteralPath $ZipPath -Force -ErrorAction SilentlyContinue
 
@@ -105,7 +105,7 @@ if ($HadUserPs1) {
     Set-Content -LiteralPath $UserPs1 -Value "# [GTA6-COOP-TEMP]`r`n$OverrideLine" -Encoding UTF8
 }
 
-Write-Host "[3/4] Iniciando LarpCity no mundo do Host (como $MyProtag)..." -ForegroundColor Cyan
+Write-Host "[3/4] Starting LarpCity in the Host's world (as $MyProtag)..." -ForegroundColor Cyan
 try {
     if (-not $NoLaunch) {
         $Launcher = Join-Path $LarpDir "bin\launch.ps1"
@@ -116,11 +116,11 @@ try {
         }
     }
 } finally {
-    Write-Host "[4/4] Restaurando configuracao solo do LarpCity..." -ForegroundColor Yellow
+    Write-Host "[4/4] Restoring LarpCity's solo configuration..." -ForegroundColor Yellow
     if ($HadUserPs1 -and (Test-Path -LiteralPath $UserPs1Bak)) {
         Move-Item -LiteralPath $UserPs1Bak -Destination $UserPs1 -Force
     } elseif (-not $HadUserPs1 -and (Test-Path -LiteralPath $UserPs1)) {
         Remove-Item -LiteralPath $UserPs1 -Force
     }
-    Write-Host "      Seu save solo em C:\Larp-Oficial\data continua 100% intacto!" -ForegroundColor Green
+    Write-Host "      Your solo save in C:\Larp-Oficial\data is still 100% intact!" -ForegroundColor Green
 }

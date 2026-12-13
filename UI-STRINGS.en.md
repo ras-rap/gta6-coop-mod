@@ -133,6 +133,8 @@
 
 ## Installer / launcher console output
 
+The PowerShell installers and `.cmd` wrappers in this fork print **English** (translated). The table below gives the original upstream pt-BR wording, so you can map an older package you already downloaded.
+
 | Portuguese | English |
 |---|---|
 | `GTA VI CO-OP - HOSPEDAR MEU MUNDO (HOST SAVE)` | GTA VI CO-OP - HOST MY WORLD (HOST SAVE) |

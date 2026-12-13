@@ -1,4 +1,4 @@
-# GTA VI Co-op Mod Universal (v1.4.5 — Full Immersion Edition)
+# GTA VI Co-op Mod Universal (v1.4.5, Full Immersion Edition)
 
 Standalone co-op mod in Rust for **GTA VI (Xbox build `1.0.2.1`, Title ID `7952987A`)** running on **LarpCity** (and compatible emulators). **100% standalone** (no Menyoo-DX12 needed, compatible with DLSS Frame Generation / Streamline, FSR 3, and Intel/AMD x86-64-v3).
 
@@ -32,7 +32,7 @@ Follow these steps exactly in this order, completely safely:
 
 ## ✨ v1.4.0 features (Full Immersion)
 
-- **Natural ride-along in the same car with `Y` / `Triangle` (controller) or `F` (keyboard) — NO duplicated car!**
+- **Natural ride-along in the same car with `Y` / `Triangle` (controller) or `F` (keyboard): NO duplicated car!**
   - When you get within `5 m` of your friend's car, the HUD shows `[Y / F] Enter as Passenger with <Name>`.
   - Pressing **`Y` / `Triangle` / `F`** puts you straight into the **free passenger seat** (`set_ped_into_vehicle_direct` + `find_free_passenger_seat`) **without pulling your friend out of the driver's seat**!
   - On the driver's PC, the `VCP3` protocol identifies the real seat (`veh_seat` + `riding_slot`) and seats your friend's ped **in the passenger seat of YOUR real car**, without creating a second duplicated car!

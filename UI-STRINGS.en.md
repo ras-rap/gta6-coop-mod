@@ -91,19 +91,19 @@
 | `Buscando salas abertas na VPS...` | Searching for open rooms on the VPS... |
 | `Entrando em [{}]... subindo ao ceu!` | Joining [{}]... rising to the sky! |
 | `SUBINDO AO CEU... ENTRANDO EM [{}]` | RISING TO THE SKY... JOINING [{}] |
-| `VOANDO ATE O HOST EM [{}] — SINCRONIZANDO MUNDO...` | FLYING TO THE HOST IN [{}] — SYNCING WORLD... |
+| `VOANDO ATE O HOST EM [{}] — SINCRONIZANDO MUNDO...` | FLYING TO THE HOST IN [{}]; SYNCING WORLD... |
 | `CARREGANDO AREA E PERSONAGEM EM [{}]...` | LOADING AREA AND CHARACTER IN [{}]... |
 | `DESCENDO PARA O MUNDO DE [{}]!` | DESCENDING TO [{}]'S WORLD! |
-| `CONECTADO EM [{}] — AGUARDANDO SINAL DO HOST...` | CONNECTED TO [{}] — WAITING FOR HOST SIGNAL... |
+| `CONECTADO EM [{}] — AGUARDANDO SINAL DO HOST...` | CONNECTED TO [{}]; WAITING FOR HOST SIGNAL... |
 | `Sala [{}] conectada (aguardando o Host entrar ou enviar sinal).` | Room [{}] connected (waiting for the Host to join or signal). |
 | `Bem-vindo a sala [{}]! Tudo sincronizado.` | Welcome to room [{}]! Everything synced. |
 | `Sala '{}' CRIADA (HOST)! Seu amigo ja pode entrar pelo [F5].` | Room '{}' CREATED (HOST)! Your friend can join via [F5]. |
 | `Conectado ao mundo do Host! [F5 -> Dupla] para trocar Jason/Lucia.` | Connected to the Host's world! [F5 -> Duo] to swap Jason/Lucia. |
-| `Saiu da sala — Modo Solo ativo.` | Left the room — Solo Mode active. |
+| `Saiu da sala — Modo Solo ativo.` | Left the room; Solo Mode active. |
 | `Co-op ATIVADO!` | Co-op ENABLED! |
 | `Nenhum parceiro conectado na sala ainda.` | No partner connected to the room yet. |
 | `Erro ao criar sala: {}` / `Erro ao entrar na sala: {}` | Could not create room: {} / Could not join room: {} |
-| `Modo Solo seguro no boot (relay={}, sala='{}', nome='{}') — use [F5] para Criar/Entrar.` | Safe solo mode at boot (relay={}, room='{}', name='{}') — use [F5] to Create/Join. |
+| `Modo Solo seguro no boot (relay={}, sala='{}', nome='{}') — use [F5] para Criar/Entrar.` | Safe solo mode at boot (relay={}, room='{}', name='{}'); use [F5] to Create/Join. |
 | `Entrou de carona com {}!` / `Entrou de carona no carro de {}!` | You got in as passenger with {}! / You got in as passenger in {}'s car! |
 | `Voce desceu do carro do parceiro.` | You got out of your partner's car. |
 | `Carro de {} sem banco livre no momento.` | {}'s car has no free seat right now. |
@@ -152,7 +152,7 @@ The PowerShell installers and `.cmd` wrappers in this fork print **English** (tr
 | `Codigo da sala do Host (ex.: vice6)` | Host's room code (e.g. vice6) |
 | `[1/4] Baixando o Save do Host ($DownloadUrl)...` | [1/4] Downloading the Host Save (...) |
 | `Save recebido! Host esta de '{}' -> voce entrara como '{}'!` | Save received! Host plays '{}' -> you will join as '{}'! |
-| `[2/4] Montando pasta isolada da sessao ($CoopDataRoot) — seu save solo NAO sera tocado...` | [2/4] Setting up an isolated session folder (...) — your solo save will NOT be touched... |
+| `[2/4] Montando pasta isolada da sessao ($CoopDataRoot) — seu save solo NAO sera tocado...` | [2/4] Setting up an isolated session folder (...); your solo save will NOT be touched... |
 | `[3/4] Iniciando LarpCity no mundo do Host (como {})...` | [3/4] Starting LarpCity in the Host's world (as {})... |
 | `[4/4] Restaurando configuracao solo do LarpCity...` | [4/4] Restoring LarpCity's solo configuration... |
 | `Seu save solo em C:\Larp-Oficial\data continua 100% intacto!` | Your solo save in C:\Larp-Oficial\data is still 100% intact! |

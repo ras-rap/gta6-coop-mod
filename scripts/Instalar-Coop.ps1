@@ -1,6 +1,7 @@
 param(
     [string]$LarpDir = "C:\Larp-Oficial",
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [switch]$Bin
 )
 $ErrorActionPreference = 'Stop'
 $Root = (Resolve-Path "$PSScriptRoot\..").Path
@@ -26,24 +27,34 @@ if (-not (Test-Path $DxgiSrc) -or -not (Test-Path $CoreSrc)) {
     throw "DLLs not found in target\release\. Run Build-Coop.cmd first."
 }
 
-$DxgiDst = Join-Path $BinDir "dxgi.dll"
-$StuffDir = Join-Path $BinDir "coopStuff"
+# mods\ is the primary install path: LarpCity loads every .dll there. bin\dxgi.dll still works
+# as a process-wide DXGI proxy, but it has to hijack the real dxgi.dll to do it.
+$InstallDir = if ($Bin) { $BinDir } else { Join-Path $LarpDir "mods" }
+$DxgiDst = Join-Path $InstallDir "dxgi.dll"
+$StuffDir = Join-Path $InstallDir "coopStuff"
 New-Item -ItemType Directory -Force -Path $StuffDir | Out-Null
 
-# If another dxgi.dll exists (e.g. Menyoo/ReShade), keep it as dxgi.dll.bak for automatic chain-loading!
+if (-not $Bin) {
+    $Host_ = $env:LARP_NO_MODS
+    if ($Host_ -and $Host_.Trim() -eq "1") {
+        Write-Host "[Warn] LARP_NO_MODS=1 is set: LarpCity will not load anything from mods\." -ForegroundColor Yellow
+    }
+}
+
+# A foreign dxgi.dll in the same folder would be shadowed: LarpCity loads one file per name.
 if (Test-Path -LiteralPath $DxgiDst) {
     $raw = [System.IO.File]::ReadAllBytes($DxgiDst)
     $txt = [System.Text.Encoding]::ASCII.GetString($raw)
     if ($txt.IndexOf("GTA6CoopDXGIProxyV1") -lt 0) {
-        $bak = Join-Path $BinDir "dxgi.dll.bak"
+        $bak = Join-Path $InstallDir "dxgi.dll.bak"
         if (-not (Test-Path -LiteralPath $bak)) {
             Copy-Item -LiteralPath $DxgiDst -Destination $bak -Force
-            Write-Host "[Chain] Previous dxgi.dll saved as dxgi.dll.bak (chain-loaded automatically)." -ForegroundColor Yellow
+            Write-Host "[Chain] Previous dxgi.dll saved as dxgi.dll.bak." -ForegroundColor Yellow
         }
     }
 }
 
-Write-Host "[2/3] Installing dxgi.dll and coopStuff\coop_core.dll into $BinDir..." -ForegroundColor Cyan
+Write-Host "[2/3] Installing dxgi.dll and coopStuff\coop_core.dll into $InstallDir..." -ForegroundColor Cyan
 Copy-Item -LiteralPath $DxgiSrc -Destination $DxgiDst -Force
 Copy-Item -LiteralPath $CoreSrc -Destination (Join-Path $StuffDir "coop_core.dll") -Force
 
@@ -57,18 +68,23 @@ $Uninst = Join-Path $LarpDir "Desinstalar-Coop.cmd"
 @"
 @echo off
 title Uninstall GTA VI Co-op Mod
-echo Removing GTA VI Co-op Mod from %~dp0bin...
-if exist "%~dp0bin\dxgi.dll" del /f /q "%~dp0bin\dxgi.dll"
-if exist "%~dp0bin\dxgi.dll.bak" (
-    ren "%~dp0bin\dxgi.dll.bak" "dxgi.dll"
-    echo Previous dxgi.dll restored from backup.
+echo Removing GTA VI Co-op Mod from mods\ and bin\...
+for %%D in ("%~dp0mods" "%~dp0bin") do (
+    if exist "%%~D\dxgi.dll" del /f /q "%%~D\dxgi.dll"
+    if exist "%%~D\dxgi.dll.bak" (
+        ren "%%~D\dxgi.dll.bak" "dxgi.dll"
+        echo Previous dxgi.dll restored in %%~D.
+    )
+    if exist "%%~D\coopStuff" rmdir /s /q "%%~D\coopStuff"
 )
-if exist "%~dp0bin\coopStuff" rmdir /s /q "%~dp0bin\coopStuff"
 echo Done! Your saves were not touched.
 pause
 "@ | Set-Content -LiteralPath $Uninst -Encoding ASCII
 
 Write-Host "[3/3] Installed successfully!" -ForegroundColor Green
+Write-Host "  Mode   : $(if ($Bin) { 'bin\dxgi.dll proxy (legacy)' } else { 'mods\ loader (primary)' })"
 Write-Host "  Proxy  : $DxgiDst"
 Write-Host "  Core   : $StuffDir\coop_core.dll (F6 = live hot-reload)"
+Write-Host "  Config : $StuffDir\coop.ini (created on first boot)"
+Write-Host "  Log    : $StuffDir\coop_proxy.log (should show game_base detectado and hook main_tick instalado)"
 Write-Host "  Shortcuts: F6 Hot-Reload | F7 Revive / Accept Swap | F8 On/Off | F9 Request Jason<->Lucia Swap"

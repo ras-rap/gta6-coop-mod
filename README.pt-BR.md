@@ -1,3 +1,5 @@
+> Original upstream README, kept verbatim (Brazilian Portuguese). The English [`README.md`](README.md) is authoritative for this fork: it points at the fork's release and installs through LarpCity's `mods\` folder.
+
 # GTA VI Co-op Mod Universal (v1.4.5 — Edição Imersão Completa)
 
 Mod Co-op Standalone em Rust para **GTA VI (build Xbox `1.0.2.1`, Title ID `7952987A`)** rodando no **LarpCity** (e emuladores compatíveis), **100% independente** (não precisa do Menyoo-DX12, compatível com DLSS Frame Generation / Streamline, FSR 3 e Intel/AMD x86-64-v3).

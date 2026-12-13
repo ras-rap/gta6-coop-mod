@@ -11,21 +11,26 @@ Standalone co-op mod in Rust for **GTA VI (Xbox build `1.0.2.1`, Title ID `79529
 Copy and paste the block below into the AI on your friend's PC (Antigravity, Cursor, Claude Code, Codex, etc.):
 
 ```text
-Install and configure the GTA VI Co-op Universal mod (v1.4.5) on my PC from the repository:
-https://github.com/PeagaG/gta6-coop-mod
+Install and configure the GTA VI Co-op Universal mod (English fork build v1.4.10) on my PC from this repository:
+https://github.com/ras-rap/gta6-coop-mod
 
 Follow these steps exactly in this order, completely safely:
-1. Automatically locate the folder of my LarpCity emulator where `larp.exe` is (e.g. `C:\Larp-Oficial\bin\larp.exe` or another folder on the PC). Confirm the game is not running; if it is, tell me to close it before copying the DLLs.
-2. FIRST MAKE A FULL BACKUP OF MY SOLO SAVE (`data\7952987A` inside the LarpCity folder, or `%LOCALAPPDATA%\larp\data\7952987A`) into a dated backup folder or zip, and confirm the number of files copied. Never delete or overwrite my original save.
-3. Download the latest compiled package from the `v1.4.5` Release at:
-   https://github.com/PeagaG/gta6-coop-mod/releases/latest
-   (file `GTA6-Coop-Mod-v1.4.5-Windows-x64.zip`).
-4. Extract the package and install it inside my LarpCity `bin\` folder:
-   - If a `dxgi.dll` already exists (such as Menyoo-DX12 or OptiScaler), rename the existing one to `dxgi_chain.dll` so it chain-loads transparently.
-   - Copy the mod's `dxgi.dll` to `bin\dxgi.dll`.
-   - Copy `coopStuff\coop_core.dll` to `bin\coopStuff\`. `coop.ini` is created by itself on first boot, with the default values.
-5. Ask for my nickname (player name) and set `name=` in `bin\coopStuff\coop.ini`, keeping `relay=72.60.255.96:7777` and `room=vice6` (or the room code I give you).
-6. When done, confirm every installed file and the path of my save backup, and tell me how to launch the game and press `F5` -> `Rooms` -> `Refresh Online Room List` -> `Join` to play with the sky transition animation without closing the game.
+1. Locate my LarpCity folder, the one that contains `bin\larp.exe` (e.g. `C:\Larp-Oficial\bin\larp.exe`, or wherever it actually is on this PC). Confirm the game is not running; if it is, tell me to close it before copying any DLL.
+2. FIRST MAKE A FULL BACKUP OF MY SOLO SAVE (`data\7952987A` inside the LarpCity folder, or `%LOCALAPPDATA%\larp\data\7952987A`) into a dated folder or zip, and tell me how many files were copied. Never delete or overwrite the original save.
+3. Download the compiled package from this fork's release:
+   https://github.com/ras-rap/gta6-coop-mod/releases/latest
+   (file `GTA6-Coop-Mod-v1.4.10-Windows-x64-fork.zip`).
+4. Install through LarpCity's `mods\` folder, which is the primary supported path. LarpCity loads every `.dll` and `.asi` it finds in `<LarpCity>\mods`, `<exe-dir>\mods` and `%LOCALAPPDATA%\larp\mods`:
+   - Extract the package to a temporary folder.
+   - Copy `target\release\dxgi.dll` to `<LarpCity>\mods\dxgi.dll`.
+   - Copy `target\release\coop_core.dll` to `<LarpCity>\mods\coopStuff\coop_core.dll`.
+   - `coopStuff` must sit beside the DLL: the mod resolves it from the folder the proxy was loaded from, never from `bin\`.
+   - Do not also install into `bin\dxgi.dll`. Two copies means two main_tick hooks and two cores.
+   - If `mods\` already contains a `dxgi.dll` from another mod, move that file aside first: LarpCity loads one file per name from each mods folder.
+5. Tell me whether `LARP_NO_MODS=1` is set in my environment, because that disables the `mods\` loader completely and we would have to use the `bin\dxgi.dll` fallback instead.
+6. Set `name=` in `<LarpCity>\mods\coopStuff\coop.ini` to my nickname. `coop.ini` only appears on the first boot, so create it yourself with `enabled=1`, `relay=72.60.255.96:7777`, `room=vice6` (or the private room code I give you) and the rest at defaults.
+7. When done, confirm every installed file and the path of my save backup, and tell me how to launch the game and press `F5` -> `Rooms` -> `Refresh Online Room List` -> `Join` to play with the sky transition animation without closing the game.
+8. Warn me before doing anything that leaves this PC: the `Publish Host Save to VPS now` menu entry, and the hardcoded `D:\Games\gta6-coop-mod\scripts\Hospedar-Coop.ps1` path, both send `data\7952987A\saves` to `72.60.255.96`.
 ```
 
 ---
@@ -102,14 +107,32 @@ This fork exists to have a binary built from the `main` source, without dependin
 - Full English build: menu labels, HUD, toasts, notifications, log lines, installer output and source comments are translated. What stays in Portuguese is only the wire format, which has to match the relay and config: the `/salas` HTTP path, the `sala` JSON key, and the `coop.ini` keys (`enabled`, `relay`, `room`, `name`, ...).
 - Version strings disagree upstream: this README's title says `v1.4.5`, the feature heading says `v1.4.0`, and the strings compiled into `coop_core.dll` say `v1.4.10`. The fork release is tagged `v1.4.10` to match the code.
 
-### Installing through the `mods\` folder (alternative to `bin\dxgi.dll`)
+### Install (primary path: the `mods\` folder)
 
-LarpCity loads every `.dll`/`.asi` from `<larp-root>\mods`, `<exe-dir>\mods` and `%LOCALAPPDATA%\larp\mods`. This mod's proxy does not need to be the process's real `dxgi.dll`, so:
+LarpCity loads every `.dll` and `.asi` from `<LarpCity>\mods`, `<exe-dir>\mods` and `%LOCALAPPDATA%\larp\mods`, one file per name, first folder wins. This mod's DLL does not need to be the process-wide `dxgi.dll`, so `mods\` is the supported install path: no hijacking of the real `dxgi.dll`, no `dxgi_chain.dll` renaming, no interaction with OptiScaler, Menyoo-DX12 or ReShade.
+
+Easiest: unzip the release package and run `0-INSTALAR-NO-LARP.cmd`. `scripts\Instalar-Coop.ps1` installs into `<LarpCity>\mods` by default and writes `Desinstalar-Coop.cmd` in the LarpCity root.
+
+Manual layout:
 
 ```
-mods\dxgi.dll
-mods\coopStuff\coop_core.dll
-mods\coopStuff\coop.ini    (created on first boot)
+<LarpCity>\mods\dxgi.dll
+<LarpCity>\mods\coopStuff\coop_core.dll
+<LarpCity>\mods\coopStuff\coop.ini          (created on first boot)
+<LarpCity>\mods\coopStuff\coop_proxy.log    (written at runtime)
 ```
 
-`coopStuff` is resolved next to the loaded DLL, never in `bin\`. Do not install into both folders at once: that would be two `main_tick` hooks and two cores. The original author did not test this route; check `mods\coopStuff\coop_proxy.log` for `game_base detectado` and `hook main_tick instalado`.
+`coopStuff` is resolved beside the DLL that was loaded, never in `bin\`. Do not install into `mods\` and `bin\` at the same time: that would be two `main_tick` hooks and two cores, with duplicate sockets and overlay windows. If a `dxgi.dll` from another mod already occupies `mods\`, move it aside first, since only one file per name is loaded.
+
+Check `<LarpCity>\mods\coopStuff\coop_proxy.log` after launching. It should contain `game_base detectado` and `hook main_tick instalado`. If `LARP_NO_MODS=1` is set in the environment, LarpCity ignores `mods\` entirely and the fallback below is the only option.
+
+### Fallback: `bin\dxgi.dll` DXGI proxy
+
+`scripts\Instalar-Coop.ps1 -Bin` (or `-Bin` with `0-INSTALAR-NO-LARP.cmd`) installs the old way:
+
+```
+<LarpCity>\bin\dxgi.dll
+<LarpCity>\bin\coopStuff\coop_core.dll
+```
+
+There the DLL runs as the process's `dxgi.dll` and chain-loads a real DXGI implementation from `dxgi_chain.dll`, `dxgi_orig.dll`, `dxgi.dll.bak` or `System32\dxgi.dll`, in that order. A foreign `dxgi.dll` already in `bin\` is preserved as `dxgi.dll.bak` automatically. This path is what upstream tested, but it collides with any other DXGI proxy and is not needed under LarpCity.

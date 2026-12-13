@@ -15,7 +15,10 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
-if exist "C:\Larp-Oficial\bin\coopStuff" (
+if exist "C:\Larp-Oficial\mods\coopStuff" (
+    echo [3/3] Updating coop_core.dll in C:\Larp-Oficial\mods\coopStuff (press F6 in game to hot-reload)...
+    copy /y "target\release\coop_core.dll" "C:\Larp-Oficial\mods\coopStuff\coop_core.dll" >nul
+) else if exist "C:\Larp-Oficial\bin\coopStuff" (
     echo [3/3] Updating coop_core.dll in C:\Larp-Oficial\bin\coopStuff (press F6 in game to hot-reload)...
     copy /y "target\release\coop_core.dll" "C:\Larp-Oficial\bin\coopStuff\coop_core.dll" >nul
 )

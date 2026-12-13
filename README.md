@@ -21,8 +21,8 @@ Siga estes passos exatamente nesta ordem e com segurança total:
 4. Extraia o pacote e instale dentro da pasta `bin\` do meu LarpCity:
    - Se já existir um `dxgi.dll` (como Menyoo-DX12 ou OptiScaler), renomeie o existente para `dxgi_chain.dll` para chain-loading transparente.
    - Copie o `dxgi.dll` do mod para `bin\dxgi.dll`.
-   - Copie `coopStuff\coop_core.dll` e `coopStuff\coop_config.ini` para `bin\coopStuff\`.
-5. Pergunte meu apelido (nome de jogador) e configure `player_name` em `bin\coopStuff\coop_config.ini`, mantendo `relay = 72.60.255.96:7777` e `room_code = VICE6` (ou o código de sala que eu informar).
+   - Copie `coopStuff\coop_core.dll` para `bin\coopStuff\`. O `coop.ini` e criado sozinho no primeiro boot, com os valores padrao.
+5. Pergunte meu apelido (nome de jogador) e configure `name=` em `bin\coopStuff\coop.ini`, mantendo `relay=72.60.255.96:7777` e `room=vice6` (ou o código de sala que eu informar).
 6. Ao finalizar, confirme todos os arquivos instalados, o caminho do backup do meu save e me diga como abrir o jogo e apertar `F5` -> `Salas` -> `Atualizar Lista de Salas Online` -> `Entrar` para jogar com a animação de transição pelo céu sem fechar o jogo.
 ```
 
@@ -86,3 +86,26 @@ cargo build --release --workspace
 As DLLs compiladas saem em `target\release\dxgi.dll` e `target\release\coop_core.dll`.
 
 > **Aviso Legal:** Este repositório contém **apenas código-fonte autoral em Rust e scripts auxiliares**. Nenhum arquivo, executável, asset ou dado do jogo está incluído.
+
+---
+
+## 🍴 Build do fork (`ras-rap/gta6-coop-mod`)
+
+Este fork existe para ter um binário compilado a partir do código-fonte da `main`, sem depender do pacote da release original.
+
+- Build: Rust `1.98.1` (`rust-toolchain.toml`), alvo `x86_64-pc-windows-msvc`, `target-cpu=x86-64-v3`, CRT estático, `cargo build --release --workspace`.
+- `.cargo/config.toml` corrigido: o original fixava `C:\Users\paulo\...\rust-lld.exe` e as libs do `.xwin-splat` no disco `D:`, caminhos que só existem na máquina do autor.
+- `cargo test --workspace` passa antes do empacotamento.
+- Pacote `GTA6-Coop-Mod-v1.4.10-Windows-x64-fork.zip` com o mesmo layout da release original.
+
+### Instalação pela pasta `mods\` (alternativa ao `bin\dxgi.dll`)
+
+O LarpCity carrega todo `.dll`/`.asi` de `<raiz-do-larp>\mods`, `<pasta-do-exe>\mods` e `%LOCALAPPDATA%\larp\mods`. O proxy deste mod não precisa ser a `dxgi.dll` real do processo, então:
+
+```
+mods\dxgi.dll
+mods\coopStuff\coop_core.dll
+mods\coopStuff\coop.ini    (criado no primeiro boot)
+```
+
+O `coopStuff` é procurado ao lado da DLL carregada, nunca em `bin\`. Não instale nas duas pastas ao mesmo tempo: seriam dois hooks `main_tick` e dois núcleos. Esta rota não foi testada pelo autor original; confira `mods\coopStuff\coop_proxy.log` procurando `game_base detectado` e `hook main_tick instalado`.

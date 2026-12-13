@@ -1,5 +1,5 @@
-//! Tabela de RVAs da build 1.0.2.1 (`game_scarlett_master.exe`),
-//! alinhada ao `rvas.json` validado (Schema v28) com suporte a override externo.
+//! RVA table for build 1.0.2.1 (`game_scarlett_master.exe`),
+//! aligned with the validated `rvas.json` (Schema v28) and supporting an external override.
 
 use std::fs;
 use std::path::Path;
@@ -156,14 +156,14 @@ pub struct Rvas {
     pub inv_add_item_direct_slot: usize,
     pub apply_metaped_item_direct: usize,
     pub remove_shop_item_by_cat: usize,
-    /// ECS de veiculos (tipo `0x40000`): largura da linha (u32), tabela de indices (u16*) e
-    /// descritor dos pools (`[P + 0x10*slot]` = base, `[P + 0x10*slot + 8]` = stride).
+    /// Vehicle ECS (`0x40000` kind): row width (u32), index table (u16*) and
+    /// pool descriptor (`[P + 0x10*slot]` = base, `[P + 0x10*slot + 8]` = stride).
     pub veh_ecs_row_width: usize,
     pub veh_ecs_table: usize,
     pub veh_ecs_pools: usize,
-    /// Comandos de radio (corpo das natives, ABI C): estacao do jogador `() -> i32` (0xFF = nenhuma),
-    /// sintonizar `(i32)`, faixa `(*mut u32, i32)`, posicao na faixa `(i32) -> f32` e
-    /// pulo relativo `(i32, f32) -> bool` (soma em `estacao+0x3a8`).
+    /// Radio commands (native bodies, C ABI): player station `() -> i32` (0xFF = none),
+    /// tune `(i32)`, band `(*mut u32, i32)`, position in the band `(i32) -> f32` and
+    /// relative skip `(i32, f32) -> bool` (adds into `station+0x3a8`).
     pub radio_get_station: usize,
     pub radio_set_station: usize,
     pub radio_track_id: usize,
@@ -174,7 +174,7 @@ pub struct Rvas {
 impl Default for Rvas {
     fn default() -> Self {
         Self {
-            // Globals (verificados no rvas.json 1.0.2.1)
+            // Globals (verified in rvas.json 1.0.2.1)
             local_player_ped: 0x0ab5_6e38,
             current_vehicle: 0x0ab7_60c8,
             ped_pool: 0x0abb_6918,
@@ -343,7 +343,7 @@ impl Default for Rvas {
 }
 
 impl Rvas {
-    /// Carrega defaults da 1.0.2.1 e aplica eventuais overrides encontrados em `coopStuff\rvas.json`.
+    /// Loads the 1.0.2.1 defaults and applies any overrides found in `coopStuff\rvas.json`.
     pub fn load_with_overrides(stuff_dir: &Path) -> Self {
         let mut r = Self::default();
         let Ok(raw) = fs::read_to_string(stuff_dir.join("rvas.json")) else {

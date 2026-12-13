@@ -1,6 +1,6 @@
-//! Leitura unificada e segura de Controle (Xbox / PlayStation via XInput) + Teclado Win32,
-//! com bloqueio transparente de input do jogo via IAT do `larp.exe` enquanto o Menu `F5` esta aberto
-//! (o personagem nao abre celular, nao pula, nao atira nem anda enquanto voce navega no menu!).
+//! Unified, safe controller reading (Xbox / PlayStation through XInput) + Win32 keyboard,
+//! with transparent game input blocking through the `larp.exe` IAT while the `F5` menu is open
+//! (the character does not open the phone, does not jump, does not shoot and does not walk while you browse the menu!).
 
 use std::ffi::{CStr, c_char, c_void};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -59,13 +59,13 @@ unsafe extern "system" {
 static XINPUT_FN: OnceLock<Option<XInputGetStateFn>> = OnceLock::new();
 static MENU_BLOCK_INPUT: AtomicBool = AtomicBool::new(false);
 
-// Slots originais da IAT de `larp.exe` para restauracao limpa no `uninstall_hooks()` (Hot-Reload)
+// Original `larp.exe` IAT slots for a clean restore in `uninstall_hooks()` (hot reload)
 static IAT_XINPUT_SLOT: AtomicUsize = AtomicUsize::new(0);
 static ORIG_XINPUT_FN: AtomicUsize = AtomicUsize::new(0);
 static IAT_KEY_SLOT: AtomicUsize = AtomicUsize::new(0);
 static ORIG_KEY_FN: AtomicUsize = AtomicUsize::new(0);
 
-/// Liga ou desliga o bloqueio de controles do personagem (ativado enquanto o Menu `F5` esta aberto).
+/// Turns character control blocking on or off (enabled while the `F5` menu is open).
 pub fn set_menu_blocking_input(block: bool) {
     MENU_BLOCK_INPUT.store(block, Ordering::Release);
 }
@@ -73,13 +73,13 @@ pub fn set_menu_blocking_input(block: bool) {
 fn xinput_get_state() -> Option<XInputGetStateFn> {
     let orig = ORIG_XINPUT_FN.load(Ordering::Acquire);
     if orig != 0 {
-        // SAFETY: ponteiro real salvo da IAT de `larp.exe`.
+        // SAFETY: real pointer saved from the `larp.exe` IAT.
         return Some(unsafe { std::mem::transmute::<usize, XInputGetStateFn>(orig) });
     }
     *XINPUT_FN.get_or_init(|| {
         const DLLS: [&CStr; 3] = [c"xinput1_4.dll", c"xinput9_1_0.dll", c"xinput1_3.dll"];
         for dll in DLLS {
-            // SAFETY: carrega DLL padrao do sistema Windows para leitura read-only de gamepad.
+            // SAFETY: loads a standard Windows system DLL for read-only gamepad reads.
             unsafe {
                 let h = LoadLibraryA(dll.as_ptr());
                 if h.is_null() {
@@ -102,12 +102,12 @@ unsafe extern "system" fn hooked_xinput_get_state(slot: u32, out: *mut XInputSta
     if orig == 0 || out.is_null() {
         return 1167; // ERROR_DEVICE_NOT_CONNECTED
     }
-    // SAFETY: encaminha para a funcao real `XInputGetState`.
+    // SAFETY: forwards to the real `XInputGetState` function.
     let real: XInputGetStateFn = unsafe { std::mem::transmute(orig) };
     let res = unsafe { real(slot, out) };
     if res == 0 && MENU_BLOCK_INPUT.load(Ordering::Acquire) {
-        // Mantem o controle "conectado", mas zera todos os botoes/analogicos pro jogo!
-        // SAFETY: `out` e valido e preenchido pela chamada real acima.
+        // Keeps the controller "connected" but zeroes every button/analog value for the game!
+        // SAFETY: `out` is valid and is filled by the real call above.
         unsafe {
             (*out).gamepad = XInputGamepad::default();
         }
@@ -135,16 +135,16 @@ unsafe extern "system" fn hooked_get_async_key_state(vkey: i32) -> i16 {
     if orig == 0 {
         return 0;
     }
-    // SAFETY: encaminha para `user32!GetAsyncKeyState` original.
+    // SAFETY: forwards to the original `user32!GetAsyncKeyState`.
     let real: GetAsyncKeyStateFn = unsafe { std::mem::transmute(orig) };
     unsafe { real(vkey) }
 }
 
 // ---------------------------------------------------------------------------------------------
-// Controle PlayStation (DualSense / DualShock 4) lido pelo proprio `larp.exe` via HID:
-// `ReadFile(h, buf, len, NULL, &ov)` + `GetOverlappedResultEx(h, &ov, &n, 500, 0)` (unico ReadFile
-// do exe, em 0x685255). Os hooks traduzem o relatorio para o menu e, com o menu aberto,
-// devolvem ao jogo o controle em repouso.
+// PlayStation controller (DualSense / DualShock 4) read by `larp.exe` itself over HID:
+// `ReadFile(h, buf, len, NULL, &ov)` + `GetOverlappedResultEx(h, &ov, &n, 500, 0)` (the only ReadFile
+// in the exe, at 0x685255). The hooks translate the report for the menu and, with the menu open,
+// hand the game a resting controller.
 // ---------------------------------------------------------------------------------------------
 
 type ReadFileFn =
@@ -179,22 +179,22 @@ struct PendingRead {
 }
 
 static PENDING_READS: Mutex<Vec<PendingRead>> = Mutex::new(Vec::new());
-/// `(handle, product_id)`; `product_id == 0` = nao e Sony.
+/// `(handle, product_id)`; `product_id == 0` = not Sony.
 static PAD_KINDS: Mutex<Vec<(usize, u16)>> = Mutex::new(Vec::new());
 static PS_STATE: Mutex<Option<(Instant, XInputGamepad)>> = Mutex::new(None);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PsLayout {
-    /// DualSense: USB `0x01` (dados em +1) e Bluetooth `0x31` (dados em +2).
+    /// DualSense: USB `0x01` (data at +1) and Bluetooth `0x31` (data at +2).
     DualSense(usize),
-    /// DualShock 4 USB/BT `0x11` e o relatorio simples `0x01` do DualSense no Bluetooth.
+    /// DualShock 4 USB/BT `0x11` and the simple `0x01` report of the DualSense over Bluetooth.
     Ds4(usize),
 }
 
 fn hid_get_attributes() -> Option<HidDGetAttributesFn> {
     static F: OnceLock<Option<HidDGetAttributesFn>> = OnceLock::new();
     *F.get_or_init(|| {
-        // SAFETY: hid.dll e uma DLL do sistema ja carregada pelo `larp.exe`.
+        // SAFETY: hid.dll is a system DLL already loaded by `larp.exe`.
         unsafe {
             let h = LoadLibraryA(c"hid.dll".as_ptr());
             if h.is_null() {
@@ -217,7 +217,7 @@ fn sony_product_id(handle: usize) -> u16 {
         ..Default::default()
     };
     let pid = match hid_get_attributes() {
-        // SAFETY: mesma chamada que o `larp.exe` faz neste handle logo apos abri-lo.
+        // SAFETY: the same call `larp.exe` makes on this handle right after opening it.
         Some(f)
             if unsafe { f(handle as *mut c_void, &mut attrs) } != 0
                 && attrs.vendor_id == SONY_VID =>
@@ -266,7 +266,7 @@ fn axis(v: u8, invert: bool) -> i16 {
     c.clamp(-32768, 32767) as i16
 }
 
-/// Traduz o relatorio HID para o layout XInput usado pelo menu (Cruz = A, Bola = B, ...).
+/// Translates the HID report into the XInput layout used by the menu (Cross = A, Circle = B, ...).
 fn parse_ps_report(layout: PsLayout, r: &[u8]) -> XInputGamepad {
     let (o, face, shoulders, lt, rt) = match layout {
         PsLayout::DualSense(o) => (o, r[o + 7], r[o + 8], r[o + 4], r[o + 5]),
@@ -306,7 +306,7 @@ fn parse_ps_report(layout: PsLayout, r: &[u8]) -> XInputGamepad {
     }
 }
 
-/// Controle em repouso: analogicos no centro, gatilhos soltos, nenhum botao (o resto fica igual).
+/// Resting controller: sticks centered, triggers released, no buttons (everything else unchanged).
 fn neutralize_ps_report(layout: PsLayout, r: &mut [u8]) {
     match layout {
         PsLayout::DualSense(o) => {
@@ -354,7 +354,7 @@ unsafe extern "system" fn hooked_read_file(
 ) -> i32 {
     HOOKS_IN_FLIGHT.fetch_add(1, Ordering::AcqRel);
     let orig = ORIG_READFILE_FN.load(Ordering::Acquire);
-    // SAFETY: encaminha para `kernel32!ReadFile` original salvo da IAT.
+    // SAFETY: forwards to the original `kernel32!ReadFile` saved from the IAT.
     let res = unsafe { std::mem::transmute::<usize, ReadFileFn>(orig)(h, buf, len, read, ov) };
     if !ov.is_null()
         && !buf.is_null()
@@ -388,7 +388,7 @@ unsafe extern "system" fn hooked_get_overlapped_result_ex(
 ) -> i32 {
     HOOKS_IN_FLIGHT.fetch_add(1, Ordering::AcqRel);
     let orig = ORIG_GORE_FN.load(Ordering::Acquire);
-    // SAFETY: encaminha para `kernel32!GetOverlappedResultEx` original salvo da IAT.
+    // SAFETY: forwards to the original `kernel32!GetOverlappedResultEx` saved from the IAT.
     let res = unsafe {
         std::mem::transmute::<usize, GetOverlappedResultExFn>(orig)(
             h,
@@ -405,10 +405,10 @@ unsafe extern "system" fn hooked_get_overlapped_result_ex(
                 .copied()
         });
         if let Some(pr) = pending {
-            // SAFETY: `transferred` foi preenchido pela chamada real acima.
+            // SAFETY: `transferred` was filled by the real call above.
             let n = (unsafe { *transferred } as usize).min(pr.len);
             if n > 0 {
-                // SAFETY: buffer do proprio `ReadFile` que acabou de completar com `n` bytes.
+                // SAFETY: `ReadFile`'s own buffer, which just completed with `n` bytes.
                 let report = unsafe { std::slice::from_raw_parts_mut(pr.buf as *mut u8, n) };
                 handle_ps_report(pr.handle, report);
             }
@@ -423,9 +423,9 @@ fn latest_ps_state() -> Option<XInputGamepad> {
     st.filter(|(t, _)| t.elapsed() < PS_FRESH).map(|(_, p)| p)
 }
 
-/// Instala hooks limpos na IAT do executavel principal (`larp.exe`) em `XInputGetState` e `GetAsyncKeyState`.
+/// Installs clean hooks in the main executable IAT (`larp.exe`) on `XInputGetState` and `GetAsyncKeyState`.
 pub fn install_hooks() {
-    // SAFETY: leitura read-only dos headers PE do proprio executavel principal carregado em memoria.
+    // SAFETY: read-only scan of the PE headers of the main executable loaded in memory.
     unsafe {
         let base = GetModuleHandleW(std::ptr::null()) as usize;
         if base == 0 {
@@ -471,7 +471,7 @@ pub fn install_hooks() {
                     if entry == 0 {
                         break;
                     }
-                    // Ignora imports por ordinal (bit 63 = 1)
+                    // Skips imports by ordinal (bit 63 = 1)
                     if (entry & (1u64 << 63)) == 0 {
                         let fn_name = CStr::from_ptr((base + entry as usize + 2) as *const c_char)
                             .to_string_lossy();
@@ -524,7 +524,7 @@ unsafe fn patch_iat_slot(
     saved_slot: &AtomicUsize,
     saved_orig: &AtomicUsize,
 ) {
-    // SAFETY: altera temporariamente a protecao da entrada da IAT para gravar o ponteiro do hook.
+    // SAFETY: temporarily changes the protection of the IAT entry to store the hook pointer.
     unsafe {
         let mut old_prot = 0u32;
         if VirtualProtect(
@@ -550,7 +550,7 @@ unsafe fn patch_iat_slot(
 }
 
 unsafe fn write_iat(slot_addr: usize, value: usize) -> bool {
-    // SAFETY: altera temporariamente a protecao de uma entrada da IAT do `larp.exe`.
+    // SAFETY: temporarily changes the protection of an IAT entry of `larp.exe`.
     unsafe {
         let mut old_prot = 0u32;
         if VirtualProtect(
@@ -575,7 +575,7 @@ unsafe fn write_iat(slot_addr: usize, value: usize) -> bool {
 }
 
 unsafe fn patch_extra_iat_slot(slot_addr: usize, replacement: usize, saved_orig: &AtomicUsize) {
-    // SAFETY: le e troca a entrada da IAT; a original fica salva para o `uninstall_hooks()`.
+    // SAFETY: reads and swaps the IAT entry; the original stays saved for `uninstall_hooks()`.
     unsafe {
         let orig = *(slot_addr as *const usize);
         if orig == replacement {
@@ -592,19 +592,19 @@ unsafe fn patch_extra_iat_slot(slot_addr: usize, replacement: usize, saved_orig:
     }
 }
 
-/// Restaura os ponteiros originais da IAT de `larp.exe` antes de descarregar `coop_core.dll`.
+/// Restores the original `larp.exe` IAT pointers before unloading `coop_core.dll`.
 pub fn uninstall_hooks() {
     MENU_BLOCK_INPUT.store(false, Ordering::Release);
     if let Ok(mut slots) = EXTRA_IAT_SLOTS.lock() {
         for (slot, orig) in slots.drain(..) {
-            // SAFETY: devolve a entrada original salva em `patch_extra_iat_slot`.
+            // SAFETY: puts back the original entry saved in `patch_extra_iat_slot`.
             unsafe {
                 write_iat(slot, orig);
             }
         }
     }
-    // A thread do controle espera ate 500 ms dentro do hook de GetOverlappedResultEx:
-    // so descarrega a DLL depois que ela sair, senao o retorno cai em codigo liberado.
+    // The controller thread waits up to 500 ms inside the GetOverlappedResultEx hook:
+    // the DLL is only unloaded after that wait ends, otherwise the return lands in freed code.
     let start = Instant::now();
     while HOOKS_IN_FLIGHT.load(Ordering::Acquire) != 0
         && start.elapsed() < Duration::from_millis(1500)
@@ -618,7 +618,7 @@ pub fn uninstall_hooks() {
         let slot = slot_atom.swap(0, Ordering::AcqRel);
         let orig = orig_atom.load(Ordering::Acquire);
         if slot != 0 && orig != 0 {
-            // SAFETY: restaura o ponteiro original da IAT salvo em `install_hooks`.
+            // SAFETY: restores the original IAT pointer saved in `install_hooks`.
             unsafe {
                 let mut old_prot = 0u32;
                 if VirtualProtect(
@@ -642,14 +642,14 @@ pub fn uninstall_hooks() {
     }
 }
 
-/// Le o estado completo (botoes + analogicos + gatilhos) do controle: Xbox via XInput
-/// e/ou PlayStation via HID (o que o `larp.exe` leu por ultimo).
+/// Reads the full controller state (buttons + sticks + triggers): Xbox through XInput
+/// and/or PlayStation over HID (whichever `larp.exe` read last).
 pub fn read_gamepad_state() -> XInputGamepad {
     let mut xpad = None;
     if let Some(get_state) = xinput_get_state() {
         for idx in 0..4u32 {
             let mut st = XInputState::default();
-            // SAFETY: `XInputGetState` preenche nossa struct local.
+            // SAFETY: `XInputGetState` fills our local struct.
             if unsafe { get_state(idx, &mut st) } == 0 {
                 xpad = Some(st.gamepad);
                 break;
@@ -744,31 +744,31 @@ impl GamepadTracker {
         (self.curr.buttons & mask) == mask && (self.prev.buttons & mask) != mask
     }
 
-    /// Navegacao para cima (D-Pad Cima ou Analogico Esquerdo para cima) com auto-repeat suave.
+    /// Navigation up (D-Pad up or left stick up) with smooth auto-repeat.
     pub fn nav_up(&mut self, now: Instant) -> bool {
         let active = self.is_down(XINPUT_GAMEPAD_DPAD_UP) || self.curr.thumb_ly > STICK_DEADZONE;
         self.rep_up.step(active, now)
     }
 
-    /// Navegacao para baixo (D-Pad Baixo ou Analogico Esquerdo para baixo) com auto-repeat suave.
+    /// Navigation down (D-Pad down or left stick down) with smooth auto-repeat.
     pub fn nav_down(&mut self, now: Instant) -> bool {
         let active = self.is_down(XINPUT_GAMEPAD_DPAD_DOWN) || self.curr.thumb_ly < -STICK_DEADZONE;
         self.rep_dn.step(active, now)
     }
 
-    /// Navegacao para esquerda (D-Pad Esq ou Analogico Esquerdo para esquerda) com auto-repeat suave.
+    /// Navigation left (D-Pad left or left stick left) with smooth auto-repeat.
     pub fn nav_left(&mut self, now: Instant) -> bool {
         let active = self.is_down(XINPUT_GAMEPAD_DPAD_LEFT) || self.curr.thumb_lx < -STICK_DEADZONE;
         self.rep_lt.step(active, now)
     }
 
-    /// Navegacao para direita (D-Pad Dir ou Analogico Esquerdo para direita) com auto-repeat suave.
+    /// Navigation right (D-Pad right or left stick right) with smooth auto-repeat.
     pub fn nav_right(&mut self, now: Instant) -> bool {
         let active = self.is_down(XINPUT_GAMEPAD_DPAD_RIGHT) || self.curr.thumb_lx > STICK_DEADZONE;
         self.rep_rt.step(active, now)
     }
 
-    /// Atalho de ocultar/exibir o overlay inteiro pelo controle: `LB + View/Back`.
+    /// Controller shortcut to hide/show the whole overlay: `LB + View/Back`.
     pub fn overlay_hide_pressed(&self) -> bool {
         self.is_down(XINPUT_GAMEPAD_LEFT_SHOULDER) && self.just_pressed(XINPUT_GAMEPAD_BACK)
     }

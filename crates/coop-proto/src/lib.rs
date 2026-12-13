@@ -1,7 +1,7 @@
-//! Protocolo binario zero-copy do GTA VI Co-op Mod (VCPH / VCPR / VCP3 / VCPN / VCPE).
+//! Zero-copy binary protocol of the GTA VI Co-op Mod (VCPH / VCPR / VCP3 / VCPN / VCPE).
 //!
-//! Todos os pacotes cabem confortavelmente dentro do limite MTU de 1400 bytes
-//! do `coop-relay.py` v3 (sem fragmentacao IP).
+//! Every packet fits comfortably within the 1400 byte MTU limit
+//! of `coop-relay.py` v3 (no IP fragmentation).
 
 pub mod glide;
 pub mod tracker;
@@ -17,7 +17,7 @@ pub const ROOM_NAME_LEN: usize = 32;
 pub const MAX_BATCH_ENTITIES: usize = 24;
 pub const MAX_UDP_PACKET: usize = 1400;
 
-/// Flags de estado do jogador em `PlayerState::flags`.
+/// Player state flags in `PlayerState::flags`.
 pub mod pflags {
     pub const IS_HOST: u16 = 1 << 0;
     pub const IN_VEHICLE: u16 = 1 << 1;
@@ -37,15 +37,15 @@ pub mod pflags {
     pub const HAS_DUFFEL: u16 = 1 << 15;
 }
 
-/// Bits extras no `gait` (os 16 bits de `flags` estao todos em uso).
+/// Extra bits inside `gait` (all 16 bits of `flags` are in use).
 pub mod gait_bits {
-    /// Velocidade de passo (0 parado, 1 andar, 2 correr, 3 disparar).
+    /// Step speed (0 stopped, 1 walking, 2 running, 3 sprinting).
     pub const SPEED_MASK: u8 = 0x0F;
-    /// Em cobertura (encostado em parede/carro).
+    /// In cover (touching a wall/car).
     pub const IN_COVER: u8 = 0x80;
 }
 
-/// Categorias de fala / voz real do motor RAGE 9 (`speech_hash_*`).
+/// Speech categories / real voice of the RAGE 9 engine (`speech_hash_*`).
 pub mod speech_cat {
     pub const GREET: u8 = 1;
     pub const FRIENDLY: u8 = 2;
@@ -58,7 +58,7 @@ pub mod speech_cat {
     pub const BYE: u8 = 9;
 }
 
-/// Protagonista controlado.
+/// Controlled protagonist.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Protag {
@@ -86,8 +86,8 @@ impl Protag {
     }
 }
 
-/// FNV-1a 64-bit deterministico sobre o codigo da sala (lowercase, trimmed).
-/// Identico ao calculo feito nos scripts PowerShell para o endpoint `/save/<room_key>`.
+/// Deterministic FNV-1a 64-bit over the room code (lowercase, trimmed).
+/// Identical to the calculation done in the PowerShell scripts for the `/save/<room_key>` endpoint.
 pub fn room_key_from_code(code: &str) -> u64 {
     let trimmed = code.trim().to_ascii_lowercase();
     let mut hash: u64 = 0xcbf29ce484222325;
@@ -98,7 +98,7 @@ pub fn room_key_from_code(code: &str) -> u64 {
     hash
 }
 
-/// Formata a chave da sala em 16 hex minusculos (usado em `POST/GET /save/<hex>`).
+/// Formats the room key as 16 lowercase hex digits (used in `POST/GET /save/<hex>`).
 pub fn room_key_hex(room_key: u64) -> String {
     format!("{room_key:016x}")
 }
@@ -115,7 +115,7 @@ fn read_fixed_str(src: &[u8]) -> String {
     String::from_utf8_lossy(&src[..end]).into_owned()
 }
 
-/// Pacote `VCPH` (52 bytes): registro/keepalive na sala do relay.
+/// `VCPH` packet (52 bytes): registration/keepalive in the relay room.
 pub fn encode_hello(room_key: u64, player_name: &str, public_room_name: &str) -> [u8; 60] {
     let mut buf = [0u8; 60];
     buf[0..4].copy_from_slice(&MAGIC_HELLO);
@@ -163,12 +163,12 @@ impl Roster {
     }
 }
 
-/// Constantes especiais de `PlayerState::veh_seat` e `riding_slot`.
+/// Special constants for `PlayerState::veh_seat` and `riding_slot`.
 pub const SEAT_ON_FOOT: i8 = -128;
 pub const SEAT_DRIVER: i8 = -1;
 pub const NO_RIDING_SLOT: u8 = 0xFF;
 
-/// Pacote `VCP3` (108 bytes fixos): estado completo de um jogador a 20 Hz.
+/// `VCP3` packet (fixed 108 bytes): full state of one player at 20 Hz.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlayerState {
     pub slot: u8,
@@ -192,15 +192,15 @@ pub struct PlayerState {
     pub veh_pos: [f32; 3],
     pub veh_heading: f32,
     pub aim_target: [f32; 3],
-    /// `-128` = a pe, `-1` = motorista, `0..=15` = banco do passageiro.
+    /// `-128` = on foot, `-1` = driver, `0..=15` = passenger seat.
     pub veh_seat: i8,
-    /// `0xFF` = nao esta de carona no carro de ninguem; `0..=3` = slot do motorista parceiro.
+    /// `0xFF` = not riding along in any car; `0..=3` = slot of the partner driver.
     pub riding_slot: u8,
-    /// Mistura de clima `0..=255` (`0.0..=1.0`) entre `weather_hash` e `weather_hash2`.
+    /// Weather blend `0..=255` (`0.0..=1.0`) between `weather_hash` and `weather_hash2`.
     pub weather_mix: u8,
-    /// Segundos exatos do relogio (`0..=59`).
+    /// Exact seconds of the clock (`0..=59`).
     pub clock_sec: u8,
-    /// Segundo hash de clima (`GET_CURR_WEATHER_STATE`) para transicao fiel de ceu/chuva.
+    /// Second weather hash (`GET_CURR_WEATHER_STATE`) for a faithful sky/rain transition.
     pub weather_hash2: u32,
 }
 
@@ -292,7 +292,7 @@ impl PlayerState {
             [0.0; 3]
         };
         let (veh_seat, riding_slot, weather_mix, clock_sec, weather_hash2) = if b.len() >= 108 {
-            // Retrocompatibilidade com v1.3.1 que enviava zeros em b[100..108]
+            // Backward compatibility with v1.3.1, which sent zeros in b[100..108]
             let raw_seat = b[100] as i8;
             let raw_ride = b[101];
             let all_zero = b[100..108].iter().all(|&x| x == 0);
@@ -345,7 +345,7 @@ impl PlayerState {
     }
 }
 
-/// Tipo de entidade no batch `VCPN`.
+/// Entity kind in the `VCPN` batch.
 pub mod ekind {
     pub const PED: u8 = 0;
     pub const VEHICLE: u8 = 1;
@@ -353,7 +353,7 @@ pub mod ekind {
     pub const COP_VEHICLE: u8 = 3;
 }
 
-/// Flags da entidade em `EntitySnap::flags`.
+/// Entity flags in `EntitySnap::flags`.
 pub mod eflags {
     pub const DEAD: u8 = 1 << 0;
     pub const SIREN: u8 = 1 << 1;
@@ -363,7 +363,7 @@ pub mod eflags {
     pub const MISSION_ENEMY: u8 = 1 << 5;
 }
 
-/// Snapshot compacto de 1 NPC ou veiculo (44 bytes). 24 entidades = 1064 bytes (< 1400 MTU).
+/// Compact snapshot of 1 NPC or vehicle (44 bytes). 24 entities = 1064 bytes (< 1400 MTU).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EntitySnap {
     pub kind: u8,
@@ -438,7 +438,7 @@ pub fn decode_entity_batch(data: &[u8]) -> Option<(u32, Vec<EntitySnap>)> {
     Some((seq, items))
 }
 
-/// Eventos imediatos `VCPE` (tiros, dano TrapHealth, crime/wanted, revive, swap Jason<->Lucia, slowmo).
+/// Immediate `VCPE` events (shots, TrapHealth damage, crime/wanted, revive, Jason<->Lucia swap, slowmo).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum CoopEvent {
     Shot {
@@ -513,7 +513,7 @@ pub enum CoopEvent {
         sender_slot: u8,
         drop_id: u32,
     },
-    /// Radio do carro de quem envia: estacao (`0xFF` = desligada), id da faixa e posicao nela.
+    /// Radio of the sender car: station (`0xFF` = off), track id and position on it.
     Radio {
         sender_slot: u8,
         station: u8,
@@ -844,7 +844,7 @@ mod tests {
         assert_eq!(bytes.len(), PLAYER_STATE_LEN);
         assert_eq!(PlayerState::decode(&bytes), Some(st));
 
-        // Retrocompatibilidade: pacotes v1.3.1 tinham b[100..108] = 0
+        // Backward compatibility: v1.3.1 packets had b[100..108] = 0
         let mut legacy = bytes;
         legacy[100..108].fill(0);
         let dec = PlayerState::decode(&legacy).unwrap();

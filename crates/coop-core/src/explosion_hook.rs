@@ -1,12 +1,12 @@
-//! Hook limpo e reversivel em `add_explosion (0x0251_8fe0)` da build `1.0.2.1`
-//! (`game_scarlett_master.exe`) para capturar TODA explosao real do mundo:
-//! - Postos de gasolina explodindo
-//! - Carros explodindo
-//! - Granadas, C4 / Sticky Bombs, RPGs, Molotovs, barris explosivos
+//! Clean, reversible hook on `add_explosion (0x0251_8fe0)` of build `1.0.2.1`
+//! (`game_scarlett_master.exe`) to capture EVERY real explosion in the world:
+//! - Gas stations blowing up
+//! - Cars blowing up
+//! - Grenades, C4 / Sticky Bombs, RPGs, Molotovs, explosive barrels
 //!
-//! O prologo verificado tem 8 bytes puros sem offsets relativos:
+//! The verified prologue is 8 clean bytes with no relative offsets:
 //! `41 57 41 56 41 55 41 54` (`push r15; push r14; push r13; push r12`).
-//! Restaura exatamente os 8 bytes originais no `uninstall()` para Hot-Reload seguro.
+//! Restores exactly the original 8 bytes in `uninstall()` so hot reload stays safe.
 
 use std::ffi::c_void;
 use std::sync::Mutex;
@@ -58,11 +58,11 @@ static OUTBOX: Mutex<OutboxState> = Mutex::new(OutboxState {
     remote: Vec::new(),
 });
 
-// O nativo enfileira a explosao (0x1c581a0), entao o replay pode chegar ao hook depois da trava.
+// The native queues the explosion (0x1c581a0), so a replay can reach the hook after the lock.
 const REMOTE_SUPPRESS: Duration = Duration::from_millis(2000);
 const REMOTE_SUPPRESS_D2: f32 = 3.0 * 3.0;
 
-/// Reproduz uma explosao vinda da rede sem reenvia-la de volta (evita eco entre os PCs).
+/// Replays an explosion that came from the network without sending it back (avoids echo between the PCs).
 pub fn replay_remote(pos: [f32; 3], spawn: impl FnOnce()) {
     if let Ok(mut st) = OUTBOX.lock() {
         let now = Instant::now();
@@ -75,7 +75,7 @@ pub fn replay_remote(pos: [f32; 3], spawn: impl FnOnce()) {
     REPLAYING_REMOTE.store(false, Ordering::Release);
 }
 
-/// Drena explosoes locais capturadas para enviar via `CoopEvent::Explosion`.
+/// Drains captured local explosions so they can be sent through `CoopEvent::Explosion`.
 pub fn drain_outbox() -> Vec<(i32, [f32; 3])> {
     let Ok(mut st) = OUTBOX.try_lock() else {
         return Vec::new();
@@ -88,7 +88,7 @@ pub fn install(game_base: usize) -> bool {
         return HOOK_SITE.load(Ordering::Acquire) != 0;
     }
     let entry = game_base + ADD_EXPLOSION_RVA;
-    // SAFETY: confere os 8 bytes exatos do prologo da build 1.0.2.1 antes de tocar em memoria.
+    // SAFETY: checks the exact 8 prologue bytes of build 1.0.2.1 before touching memory.
     let matches = unsafe {
         let slice = std::slice::from_raw_parts(entry as *const u8, ADD_EXPLOSION_PROLOGUE.len());
         slice == ADD_EXPLOSION_PROLOGUE
@@ -110,7 +110,7 @@ pub fn install(game_base: usize) -> bool {
         return false;
     };
 
-    // SAFETY: escreve thunk em pagina RX proxima e instala jmp rel32 + 3 nops.
+    // SAFETY: writes the thunk into a nearby RX page and installs jmp rel32 + 3 nops.
     unsafe {
         std::ptr::copy_nonoverlapping(code.as_ptr(), thunk_addr as *mut u8, code.len());
         let mut old = 0u32;
@@ -149,7 +149,7 @@ pub fn uninstall() {
     REPLAYING_REMOTE.store(false, Ordering::Release);
     let entry = HOOK_SITE.swap(0, Ordering::AcqRel);
     if entry != 0 {
-        // SAFETY: restaura exatamente os 8 bytes originais do prologo.
+        // SAFETY: restores exactly the original 8 prologue bytes.
         unsafe {
             let mut old = 0u32;
             if VirtualProtect(
@@ -202,7 +202,7 @@ unsafe extern "C" fn on_add_explosion(regs: *mut Regs) {
     {
         return;
     }
-    // SAFETY: `rcx` e `CExplosionArgs*` (`+0x00 = tag: i32`, `+0x10..+0x1C = pos: [f32; 3]`).
+    // SAFETY: `rcx` is `CExplosionArgs*` (`+0x00 = tag: i32`, `+0x10..+0x1C = pos: [f32; 3]`).
     unsafe {
         let args = (*regs).rcx as usize;
         if (0x1_0000..0x0000_7FFF_FFFF_0000).contains(&args) && (args & 7) == 0 {
@@ -254,7 +254,7 @@ fn alloc_near(target: usize, size: usize) -> Option<usize> {
             if cand < 0x10000 {
                 continue;
             }
-            // SAFETY: reserva memoria proxima para jmp rel32.
+            // SAFETY: reserves nearby memory for the jmp rel32.
             let p = unsafe {
                 VirtualAlloc(
                     cand as *mut c_void,

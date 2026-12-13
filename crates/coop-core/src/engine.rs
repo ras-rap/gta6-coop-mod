@@ -1,5 +1,5 @@
-//! Camada de acesso seguro a memoria e funcoes nativas da build `1.0.2.1`
-//! (`game_scarlett_master.exe`), com todas as ABIs verificadas (sector-packed pos,
+//! Safe access layer to memory and native functions of build `1.0.2.1`
+//! (`game_scarlett_master.exe`), with every ABI verified (sector-packed pos,
 //! `CEntity::SetMatrix` vtable+0x170, `PedCreationParams` 0x180, `is_model_loaded_by_id`, etc.).
 
 use crate::rvas::Rvas;
@@ -15,7 +15,7 @@ const INVALID_MODEL_ID: u32 = 0x003F_FFFF;
 #[derive(Clone, Copy)]
 struct Vec4A([f32; 4]);
 
-/// Handle de script alinhado em 16 bytes (`[u64; 2]`) exigido por `vmovdqa` nas natives de Task.
+/// Script handle aligned to 16 bytes (`[u64; 2]`) required by `vmovdqa` in the Task natives.
 #[repr(C, align(16))]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ScriptHandle(pub [u64; 2]);
@@ -101,7 +101,7 @@ pub fn is_valid_ptr(p: usize) -> bool {
 
 #[inline]
 unsafe fn rd<T: Copy>(addr: usize) -> T {
-    // SAFETY: chamador garante ponteiro valido no espaco de endereco do jogo.
+    // SAFETY: the caller guarantees a valid pointer inside the game address space.
     unsafe { std::ptr::read_unaligned(addr as *const T) }
 }
 
@@ -116,14 +116,14 @@ unsafe extern "system" {
     fn GetCurrentProcess() -> *mut c_void;
 }
 
-/// Leitura que falha em vez de derrubar o jogo (usada so no diagnostico de veiculos).
+/// Read that fails instead of crashing the game (used only in vehicle diagnostics).
 fn read_guarded(addr: usize, len: usize) -> Option<Vec<u8>> {
     if !(MIN_USER_PTR..MAX_USER_PTR).contains(&addr) {
         return None;
     }
     let mut buf = vec![0u8; len];
     let mut got = 0usize;
-    // SAFETY: ReadProcessMemory no proprio processo devolve erro em pagina invalida.
+    // SAFETY: ReadProcessMemory on our own process returns an error on an invalid page.
     let ok = unsafe {
         ReadProcessMemory(
             GetCurrentProcess(),
@@ -142,11 +142,11 @@ fn read_guarded_u64(addr: usize) -> Option<u64> {
 
 #[inline]
 unsafe fn wr<T: Copy>(addr: usize, val: T) {
-    // SAFETY: chamador garante endereco gravavel na main thread.
+    // SAFETY: the caller guarantees a writable address on the main thread.
     unsafe { std::ptr::write_unaligned(addr as *mut T, val) }
 }
 
-/// Decodifica o formato de posicao por setor de 32m do RAGE 9 (`[lx, ly, z, sec_x|sec_y<<16]`).
+/// Decodes the 32m sector position format of RAGE 9 (`[lx, ly, z, sec_x|sec_y<<16]`).
 #[inline]
 pub fn unpack_sector_pos(raw: [u32; 4]) -> [f32; 3] {
     let lx = f32::from_bits(raw[0]);
@@ -161,7 +161,7 @@ pub fn unpack_sector_pos(raw: [u32; 4]) -> [f32; 3] {
     ]
 }
 
-/// Codifica `[world_x, world_y, world_z]` no formato de setor de 32m do RAGE 9.
+/// Encodes `[world_x, world_y, world_z]` into the 32m sector format of RAGE 9.
 #[inline]
 pub fn pack_sector_pos(world: [f32; 3]) -> [u32; 4] {
     let sec_x = (world[0] / 32.0).floor().clamp(-32000.0, 32000.0) as i16;
@@ -215,30 +215,30 @@ impl GameEngine {
 
     #[inline]
     pub fn is_paused(&self) -> bool {
-        // SAFETY: global booleano/u32 da build 1.0.2.1.
+        // SAFETY: boolean/u32 global of build 1.0.2.1.
         unsafe { rd::<u8>(self.base + self.rvas.g_is_game_paused) != 0 }
     }
 
     #[inline]
     pub fn local_player_ped(&self) -> usize {
-        // SAFETY: global ponteiro do CPed local.
+        // SAFETY: pointer global of the local CPed.
         let p = unsafe { rd::<usize>(self.base + self.rvas.local_player_ped) };
         if is_valid_ptr(p) { p } else { 0 }
     }
 
     #[inline]
     pub fn current_vehicle(&self) -> usize {
-        // SAFETY: global ponteiro do CVehicle atual.
+        // SAFETY: pointer global of the current CVehicle.
         let p = unsafe { rd::<usize>(self.base + self.rvas.current_vehicle) };
         if is_valid_ptr(p) { p } else { 0 }
     }
 
-    /// Verifica em O(1) se o ponteiro ainda esta vivo no `ped_pool` ou `vehicle_pool`.
+    /// Checks in O(1) whether the pointer is still alive in `ped_pool` or `vehicle_pool`.
     pub fn is_entity_live_in_pool(&self, pool_rva: usize, target: usize) -> bool {
         if !is_valid_ptr(target) {
             return false;
         }
-        // SAFETY: leitura do cabecalho de fwBasePool.
+        // SAFETY: read of the fwBasePool header.
         unsafe {
             let pool = rd::<usize>(self.base + pool_rva);
             if !is_valid_ptr(pool) {
@@ -293,7 +293,7 @@ impl GameEngine {
         if !is_valid_ptr(ent) {
             return None;
         }
-        // SAFETY: offsets validados em rvas.json (ped_pos_packed=0x70, ped_forward_vec=0x50).
+        // SAFETY: offsets validated in rvas.json (ped_pos_packed=0x70, ped_forward_vec=0x50).
         unsafe {
             let raw_pos = [
                 rd::<u32>(ent + self.rvas.ped_pos_packed),
@@ -312,12 +312,12 @@ impl GameEngine {
         }
     }
 
-    /// Le os vetores ortonormais `(right, forward, up, pos)` de qualquer `CEntity*`.
+    /// Reads the orthonormal vectors `(right, forward, up, pos)` of any `CEntity*`.
     pub fn entity_basis_and_pos(&self, ent: usize) -> Option<EntityBasis> {
         if !is_valid_ptr(ent) {
             return None;
         }
-        // SAFETY: offsets verificados (`ped_right_vec=0x40`, `ped_forward_vec=0x50`, `ped_up_vec=0x60`, `ped_pos_packed=0x70`).
+        // SAFETY: verified offsets (`ped_right_vec=0x40`, `ped_forward_vec=0x50`, `ped_up_vec=0x60`, `ped_pos_packed=0x70`).
         unsafe {
             let right = [
                 rd::<f32>(ent + self.rvas.ped_right_vec),
@@ -357,13 +357,13 @@ impl GameEngine {
         }
     }
 
-    /// Resolve o `ScriptHandle` alinhado em 16 bytes para chamadas de Task na main thread.
+    /// Resolves the 16-byte aligned `ScriptHandle` for Task calls on the main thread.
     pub fn get_script_handle(&self, ent: usize) -> Option<ScriptHandle> {
         if !is_valid_ptr(ent) || self.rvas.get_script_handle_for_entity == 0 {
             return None;
         }
         let mut handle = ScriptHandle::default();
-        // SAFETY: ABI verificada `GetScriptHandleForEntity(CEntity*, *mut ScriptHandle, mode=2)`.
+        // SAFETY: verified ABI `GetScriptHandleForEntity(CEntity*, *mut ScriptHandle, mode=2)`.
         unsafe {
             let f: extern "system" fn(u64, *mut ScriptHandle, u32) =
                 std::mem::transmute(self.base + self.rvas.get_script_handle_for_entity);
@@ -372,8 +372,8 @@ impl GameEngine {
         handle.is_valid().then_some(handle)
     }
 
-    /// Emite `TASK_FOLLOW_TO_OFFSET_OF_ENTITY` na main thread: o motor RAGE 9 anima
-    /// caminhada (`1.0`), trote (`2.0`) e corrida (`3.0`) com fisica real de pernas e desvio!
+    /// Issues `TASK_FOLLOW_TO_OFFSET_OF_ENTITY` on the main thread: the RAGE 9 engine animates
+    /// walking (`1.0`), trotting (`2.0`) and running (`3.0`) with real leg physics and avoidance!
     pub fn issue_task_follow_offset(
         &self,
         ped: usize,
@@ -398,7 +398,7 @@ impl GameEngine {
         let off_v = Vec4A([offset_local[0], offset_local[1], offset_local[2], 0.0]);
         let mbr = move_blend_ratio.clamp(1.0, 3.0);
         let sr = stop_range.clamp(0.3, 4.0);
-        // SAFETY: ABI verificada 8-arg `TASK_FOLLOW_TO_OFFSET_OF_ENTITY(&ped_h, &ldr_h, &Vec4A, mbr, -1, stop_range, 1, 0)`.
+        // SAFETY: verified 8-arg ABI `TASK_FOLLOW_TO_OFFSET_OF_ENTITY(&ped_h, &ldr_h, &Vec4A, mbr, -1, stop_range, 1, 0)`.
         unsafe {
             let f: extern "system" fn(
                 *const ScriptHandle,
@@ -415,7 +415,7 @@ impl GameEngine {
         true
     }
 
-    /// Emite `TASK_COMBAT_PED` na main thread para guardas/inimigos perseguirem e combaterem.
+    /// Issues `TASK_COMBAT_PED` on the main thread so guards/enemies chase and fight.
     pub fn issue_task_combat_ped(&self, ped: usize, target: usize) -> bool {
         if self.rvas.task_combat_ped == 0
             || ped == target
@@ -429,7 +429,7 @@ impl GameEngine {
         else {
             return false;
         };
-        // SAFETY: ABI verificada 6-arg `TASK_COMBAT_PED(&ped_h, &tgt_h, 0, 16, 120000, 0)`.
+        // SAFETY: verified 6-arg ABI `TASK_COMBAT_PED(&ped_h, &tgt_h, 0, 16, 120000, 0)`.
         unsafe {
             let f: extern "system" fn(
                 *const ScriptHandle,
@@ -449,7 +449,7 @@ impl GameEngine {
         if !self.is_ped_live(ped) || self.rvas.clear_ped_tasks == 0 {
             return;
         }
-        // SAFETY: ABI verificada `clear_ped_tasks(ped: u64)`.
+        // SAFETY: verified ABI `clear_ped_tasks(ped: u64)`.
         unsafe {
             let f: extern "system" fn(u64) =
                 std::mem::transmute(self.base + self.rvas.clear_ped_tasks);
@@ -457,9 +457,9 @@ impl GameEngine {
         }
     }
 
-    /// Conduz qualquer ped remoto ou NPC replicado ate `target_pos` usando locomocao nativa
-    /// (`TASK_FOLLOW_TO_OFFSET_OF_ENTITY` projetado no espaco local do `anchor_ped`),
-    /// eliminando o efeito de "arrastar/deslizar" e animando passos/trote/corrida reais!
+    /// Drives any remote ped or replicated NPC to `target_pos` using native locomotion
+    /// (`TASK_FOLLOW_TO_OFFSET_OF_ENTITY` projected into the local space of `anchor_ped`),
+    /// removing the "drag/slide" effect and animating real steps/trot/run!
     #[allow(clippy::too_many_arguments)]
     pub fn drive_ped_to_world_pos(
         &self,
@@ -486,7 +486,7 @@ impl GameEngine {
         let err_xy = dx.hypot(dy);
         let err_3d = (dx * dx + dy * dy + dz * dz).sqrt();
 
-        // Teleporte de recuperacao apenas para saltos longos (> 18 m) ou queda de altura (> 6 m)
+        // Recovery teleport only for long jumps (> 18 m) or height drops (> 6 m)
         if err_3d > 18.0 || dz.abs() > 6.0 {
             let grounded = self.snap_ped_pos_to_ground(target_pos);
             self.move_ped(ped, grounded, [0.0; 3], heading, true);
@@ -494,7 +494,7 @@ impl GameEngine {
             return;
         }
 
-        // Recuperacao anti-travamento (ex.: preso atras de muro > 6 m por mais de 3.5 s)
+        // Anti-stuck recovery (e.g.: pinned behind a wall > 6 m for more than 3.5 s)
         if let Some(st) = loco.as_mut() {
             if err_xy > 6.0 {
                 let stuck_t = st.stuck_since.get_or_insert(now);
@@ -510,12 +510,12 @@ impl GameEngine {
         }
 
         let speed = vel[0].hypot(vel[1]);
-        // Ja chegou no destino e o alvo esta parado -> deixa o ped parar naturalmente em pe
+        // Already at the destination and the target is standing still -> let the ped stop naturally on foot
         if err_xy < 0.75 && speed < 0.35 {
             return;
         }
 
-        // Projeta destino (com lead "carrot" leve para nao frear) no espaco local do anchor_ped
+        // Projects the destination (with a light "carrot" lead so it does not brake) into the local space of anchor_ped
         let Some(EntityBasis {
             right,
             fwd,
@@ -590,7 +590,7 @@ impl GameEngine {
         if !is_valid_ptr(ped) {
             return (0.0, 100.0);
         }
-        // SAFETY: ABI verificada `get_ped_health_comp(ped: u64, create: u8) -> u64`.
+        // SAFETY: verified ABI `get_ped_health_comp(ped: u64, create: u8) -> u64`.
         unsafe {
             let f: extern "system" fn(u64, u8) -> u64 =
                 std::mem::transmute(self.base + self.rvas.get_ped_health_comp);
@@ -615,7 +615,7 @@ impl GameEngine {
         if !self.is_ped_live(ped) {
             return;
         }
-        // SAFETY: ABI verificada `get_ped_health_comp(ped, 0)` + `health_comp_set_health(hc, hp, 0)`.
+        // SAFETY: verified ABI `get_ped_health_comp(ped, 0)` + `health_comp_set_health(hc, hp, 0)`.
         unsafe {
             let get_comp: extern "system" fn(u64, u8) -> u64 =
                 std::mem::transmute(self.base + self.rvas.get_ped_health_comp);
@@ -632,13 +632,13 @@ impl GameEngine {
         crate::script_bridge::local_status().weapon
     }
 
-    /// Da e equipa uma arma real na mao de qualquer `CPed*` diretamente na main thread
-    /// (`give_weapon_inner` + `equip_ped_weapon`, sem depender de `scrThread`).
+    /// Gives and equips a real weapon in the hand of any `CPed*` directly on the main thread
+    /// (`give_weapon_inner` + `equip_ped_weapon`, without depending on `scrThread`).
     pub fn give_and_equip_weapon(&self, ped: usize, weapon_hash: u32) {
         if weapon_hash == 0 || !self.is_ped_live(ped) {
             return;
         }
-        // SAFETY: ABIs verificadas na build 1.0.2.1 (`arm_ped_with_weapon`).
+        // SAFETY: ABIs verified on build 1.0.2.1 (`arm_ped_with_weapon`).
         unsafe {
             if self.rvas.give_weapon_inner != 0 {
                 let mut out_tx: u32 = 0;
@@ -671,12 +671,12 @@ impl GameEngine {
         }
     }
 
-    /// Verifica ao vivo se o `ped` esta falando (ambient speech ativo).
+    /// Checks live whether the `ped` is talking (ambient speech active).
     pub fn is_ped_speaking(&self, ped: usize) -> bool {
         if !self.is_ped_live(ped) || self.rvas.audio_is_ambient_speech_playing == 0 {
             return false;
         }
-        // SAFETY: ABI verificada `audio_is_ambient_speech_playing(ped: u64) -> u8`.
+        // SAFETY: verified ABI `audio_is_ambient_speech_playing(ped: u64) -> u8`.
         unsafe {
             let f: extern "system" fn(u64) -> u8 =
                 std::mem::transmute(self.base + self.rvas.audio_is_ambient_speech_playing);
@@ -684,8 +684,8 @@ impl GameEngine {
         }
     }
 
-    /// Toca voz/fala real do motor RAGE 9 em qualquer `CPed*` (Jason, Lucia ou qualquer NPC!):
-    /// cumprimentar, provocar, xingar, insultar, comemorar, assustado, agradecer, despedir.
+    /// Plays real RAGE 9 engine voice/speech on any `CPed*` (Jason, Lucia or any NPC!):
+    /// greet, taunt, curse, insult, celebrate, scared, thank, say goodbye.
     pub fn play_ped_speech(&self, ped: usize, category: u8) -> bool {
         if !self.is_ped_live(ped)
             || self.rvas.speech_req_init == 0
@@ -711,7 +711,7 @@ impl GameEngine {
         #[repr(C, align(16))]
         struct SpeechReqBuf([u8; 0x1e0]);
         let mut req = SpeechReqBuf([0u8; 0x1e0]);
-        // SAFETY: ABI verificada na 1.0.2.1 (`play_ped_ambient_speech_real` com dtor + heap_free).
+        // SAFETY: ABI verified on 1.0.2.1 (`play_ped_ambient_speech_real` with dtor + heap_free).
         unsafe {
             let init_fn: extern "system" fn(*mut u8) =
                 std::mem::transmute(self.base + self.rvas.speech_req_init);
@@ -758,8 +758,8 @@ impl GameEngine {
         true
     }
 
-    /// Encontra o NPC vivo mais proximo (ate `max_dist` metros) para reagir falando de volta
-    /// quando o jogador xinga, provoca ou cumprimenta!
+    /// Finds the closest living NPC (up to `max_dist` meters) to react by talking back
+    /// when the player curses, taunts or greets!
     pub fn find_nearest_npc_around(
         &self,
         origin: [f32; 3],
@@ -795,7 +795,7 @@ impl GameEngine {
             return;
         }
         const GOD_PROOF_FLAGS: [u32; 6] = [0, 1, 2, 3, 5, 6];
-        // SAFETY: ABI verificada `set_entity_damage_proof(entity: u64, flag: u32, enable: u8)`.
+        // SAFETY: verified ABI `set_entity_damage_proof(entity: u64, flag: u32, enable: u8)`.
         unsafe {
             let f: extern "system" fn(u64, u32, u8) =
                 std::mem::transmute(self.base + self.rvas.set_entity_damage_proof);
@@ -825,7 +825,7 @@ impl GameEngine {
         if !is_valid_ptr(ped) {
             return;
         }
-        // SAFETY: ABI verificada `set_wanted_level(ped: u64, stars: i32, 1, 1, 1)`.
+        // SAFETY: verified ABI `set_wanted_level(ped: u64, stars: i32, 1, 1, 1)`.
         unsafe {
             let f: extern "system" fn(u64, i32, u8, u8, u8) =
                 std::mem::transmute(self.base + self.rvas.set_wanted_level);
@@ -837,7 +837,7 @@ impl GameEngine {
         if !self.is_vehicle_live(veh) {
             return;
         }
-        // SAFETY: veh_set_siren(veh, on) na main thread.
+        // SAFETY: veh_set_siren(veh, on) on the main thread.
         unsafe {
             let f: extern "system" fn(u64, u8) =
                 std::mem::transmute(self.base + self.rvas.veh_set_siren);
@@ -850,7 +850,7 @@ impl GameEngine {
             return;
         }
         self.unlock_vehicle_for_coop(veh);
-        // SAFETY: ABI verificada `get_ped_seat_warp_comp(ped)` + `warp_ped_into_vehicle(comp, veh, seat, 0x10, -1.0)`.
+        // SAFETY: verified ABI `get_ped_seat_warp_comp(ped)` + `warp_ped_into_vehicle(comp, veh, seat, 0x10, -1.0)`.
         unsafe {
             let get_comp: extern "system" fn(u64) -> u64 =
                 std::mem::transmute(self.base + self.rvas.get_ped_seat_warp_comp);
@@ -863,12 +863,12 @@ impl GameEngine {
         }
     }
 
-    /// Verifica em qual `CVehicle*` o `ped` esta sentado atualmente (via componente `0x47`).
+    /// Checks in which `CVehicle*` the `ped` is currently sitting (via component `0x47`).
     pub fn read_ped_vehicle_ptr(&self, ped: usize) -> Option<usize> {
         if !self.is_ped_live(ped) || self.rvas.get_ped_seat_warp_comp == 0 {
             return None;
         }
-        // SAFETY: ABI verificada `get_ped_seat_warp_comp(ped)` -> `flags@+0x10 & 0x20`, `veh@+0x898`.
+        // SAFETY: verified ABI `get_ped_seat_warp_comp(ped)` -> `flags@+0x10 & 0x20`, `veh@+0x898`.
         unsafe {
             let get_comp: extern "system" fn(u64) -> u64 =
                 std::mem::transmute(self.base + self.rvas.get_ped_seat_warp_comp);
@@ -885,12 +885,12 @@ impl GameEngine {
         }
     }
 
-    /// Resolve o indice real do assento do motorista (carros, motos, barcos, helicopteros).
+    /// Resolves the real driver seat index (cars, bikes, boats, helicopters).
     pub fn resolve_driver_seat_idx(&self, veh: usize) -> i32 {
         if !self.is_vehicle_live(veh) || self.rvas.get_veh_seat_mgr == 0 {
             return 0;
         }
-        // SAFETY: ABI verificada `get_veh_seat_mgr(ent_id) + 0x40 = driver_seat: i8`.
+        // SAFETY: verified ABI `get_veh_seat_mgr(ent_id) + 0x40 = driver_seat: i8`.
         unsafe {
             let ent_id = rd::<u32>(veh + self.rvas.ped_entity_id);
             if ent_id == 0 {
@@ -909,7 +909,7 @@ impl GameEngine {
         0
     }
 
-    /// Encontra o primeiro assento de PASSAGEIRO livre no veiculo (pulando motorista e ocupados).
+    /// Finds the first free PASSENGER seat in the vehicle (skipping the driver and occupied seats).
     pub fn find_free_passenger_seat(&self, veh: usize) -> Option<i32> {
         if !self.is_vehicle_live(veh)
             || self.rvas.get_veh_seat_comp == 0
@@ -918,7 +918,7 @@ impl GameEngine {
         {
             return None;
         }
-        // SAFETY: ABIs verificadas na build 1.0.2.1 (`get_veh_seat_comp`, `get_num_seats`, `get_ped_in_seat`).
+        // SAFETY: ABIs verified on build 1.0.2.1 (`get_veh_seat_comp`, `get_num_seats`, `get_ped_in_seat`).
         unsafe {
             let veh_handle = rd::<u32>(veh + self.rvas.ped_entity_id);
             if (veh_handle & 0x003e_0000) != 0x0004_0000 {
@@ -953,7 +953,7 @@ impl GameEngine {
         }
     }
 
-    /// Destrava as portas do veiculo e mantem o motor pronto para carona em Co-op.
+    /// Unlocks the vehicle doors and keeps the engine ready for a ride along in Co-op.
     pub fn unlock_vehicle_for_coop(&self, veh: usize) {
         if !self.is_vehicle_live(veh) {
             return;
@@ -961,7 +961,7 @@ impl GameEngine {
         let Some(vh) = self.get_script_handle(veh) else {
             return;
         };
-        // SAFETY: `veh_set_lock_flag` inverte bool (`1` = destravado); `veh_set_engine_bit_220(vh, 1)`.
+        // SAFETY: `veh_set_lock_flag` flips the bool (`1` = unlocked); `veh_set_engine_bit_220(vh, 1)`.
         unsafe {
             if self.rvas.veh_set_lock_flag != 0 {
                 let unlock: extern "system" fn(*const ScriptHandle, u32) =
@@ -976,7 +976,7 @@ impl GameEngine {
         }
     }
 
-    /// Coloca um ped no assento de MOTORISTA usando `set_ped_into_vehicle_direct (0x04c0_3280)`.
+    /// Puts a ped in the DRIVER seat using `set_ped_into_vehicle_direct (0x04c0_3280)`.
     pub fn seat_ped_as_driver(&self, ped: usize, veh: usize) -> bool {
         if !self.is_ped_live(ped) || !self.is_vehicle_live(veh) {
             return false;
@@ -984,7 +984,7 @@ impl GameEngine {
         self.unlock_vehicle_for_coop(veh);
         let driver_seat = self.resolve_driver_seat_idx(veh);
         if self.rvas.set_ped_into_vehicle_direct != 0 {
-            // SAFETY: ABI verificada `set_ped_into_vehicle_direct(ped, veh, find_any_pass=0, seat)`.
+            // SAFETY: verified ABI `set_ped_into_vehicle_direct(ped, veh, find_any_pass=0, seat)`.
             unsafe {
                 let set_in: extern "system" fn(u64, u64, u8, i32) =
                     std::mem::transmute(self.base + self.rvas.set_ped_into_vehicle_direct);
@@ -998,8 +998,8 @@ impl GameEngine {
         self.read_ped_vehicle_ptr(ped) == Some(veh)
     }
 
-    /// Coloca um ped no primeiro assento de PASSAGEIRO livre (nunca puxa o motorista para fora!).
-    /// Retorna `Some(seat_idx)` se sentou com sucesso.
+    /// Puts a ped in the first free PASSENGER seat (never pulls the driver out!).
+    /// Returns `Some(seat_idx)` if the ped sat down successfully.
     pub fn seat_ped_in_passenger_seat(&self, ped: usize, veh: usize) -> Option<i32> {
         if !self.is_ped_live(ped) || !self.is_vehicle_live(veh) {
             return None;
@@ -1007,7 +1007,7 @@ impl GameEngine {
         self.unlock_vehicle_for_coop(veh);
         let free_seat = self.find_free_passenger_seat(veh);
         if self.rvas.set_ped_into_vehicle_direct != 0 {
-            // SAFETY: `find_any_pass=1` pula o banco do motorista e escolhe o 1o carona livre!
+            // SAFETY: `find_any_pass=1` skips the driver seat and picks the first free passenger!
             unsafe {
                 let set_in: extern "system" fn(u64, u64, u8, i32) =
                     std::mem::transmute(self.base + self.rvas.set_ped_into_vehicle_direct);
@@ -1026,12 +1026,12 @@ impl GameEngine {
         None
     }
 
-    /// Retira o ped do veiculo usando a ABI correta `(comp47, 0x0000_0004_0000_0038)`.
+    /// Removes the ped from the vehicle using the correct ABI `(comp47, 0x0000_0004_0000_0038)`.
     pub fn detach_ped_from_vehicle(&self, ped: usize) {
         if !self.is_ped_live(ped) {
             return;
         }
-        // SAFETY: ABI verificada `get_ped_seat_warp_comp(ped)` + `ped_detach_from_vehicle(comp, flags)`.
+        // SAFETY: verified ABI `get_ped_seat_warp_comp(ped)` + `ped_detach_from_vehicle(comp, flags)`.
         unsafe {
             if self.rvas.get_ped_seat_warp_comp != 0 && self.rvas.ped_detach_from_vehicle != 0 {
                 let get_comp: extern "system" fn(u64) -> u64 =
@@ -1049,8 +1049,8 @@ impl GameEngine {
         }
     }
 
-    /// Raycast sincrono na fisica do mundo (`worldprobe_raycast_sync 0x0129_52e0`)
-    /// para calcular o ponto exato de impacto dos tiros do jogador.
+    /// Synchronous raycast on the world physics (`worldprobe_raycast_sync 0x0129_52e0`)
+    /// to compute the exact impact point of the player shots.
     #[allow(dead_code)]
     pub fn worldprobe_raycast(
         &self,
@@ -1087,7 +1087,7 @@ impl GameEngine {
             flags_u16: 0xFFFF,
             _pad: [0u8; 22],
         };
-        // SAFETY: ABI verificada 5-arg `worldprobe_raycast_sync` (main thread).
+        // SAFETY: verified 5-arg ABI `worldprobe_raycast_sync` (main thread).
         unsafe {
             let cast: extern "system" fn(*const RaySeg, *mut RayRes, *const u8, u32, u64) -> i32 =
                 std::mem::transmute(self.base + self.rvas.worldprobe_raycast_sync);
@@ -1100,12 +1100,12 @@ impl GameEngine {
         }
     }
 
-    /// Derruba o ped em ragdoll real (usado quando o jogador entra em estado `DOWNED` aguardando Revive).
+    /// Knocks the ped down into a real ragdoll (used when the player enters the `DOWNED` state waiting for Revive).
     pub fn set_ped_downed_ragdoll(&self, ped: usize, downed: bool) {
         if !self.is_ped_live(ped) {
             return;
         }
-        // SAFETY: `set_ped_can_ragdoll` + `give_ped_nm_message` verificados na 1.0.2.1.
+        // SAFETY: `set_ped_can_ragdoll` + `give_ped_nm_message` verified on 1.0.2.1.
         unsafe {
             if self.rvas.set_ped_can_ragdoll != 0 {
                 let f: extern "system" fn(u64, u8) =
@@ -1120,8 +1120,8 @@ impl GameEngine {
         }
     }
 
-    /// Procura se o outro protagonista da historia (Lucia ou Jason) ja existe vivo perto de voce
-    /// (evita duplicar duas Lucias iguais na mesma cena durante missoes da campanha!).
+    /// Checks whether the other story protagonist (Lucia or Jason) already exists alive near you
+    /// (avoids duplicating two identical Lucias in the same scene during campaign missions!).
     pub fn find_story_partner_ped(
         &self,
         local_ped: usize,
@@ -1156,10 +1156,10 @@ impl GameEngine {
         best.map(|(ent, _)| ent)
     }
 
-    /// Aplica dano de tiro remoto (`CoopEvent::Shot`) no NPC mais proximo do ponto de impacto.
-    /// Acha o primeiro NPC vivo ao longo da linha do tiro (camera -> impacto) do parceiro.
-    /// O raycast do Cliente costuma atravessar o NPC replicado e bater na parede atras dele,
-    /// entao procurar so perto do impacto erra o alvo.
+    /// Applies remote shot damage (`CoopEvent::Shot`) to the NPC closest to the impact point.
+    /// Finds the first living NPC along the shot line (camera -> impact) of the partner.
+    /// The Client raycast usually passes through the replicated NPC and hits the wall behind it,
+    /// so searching only near the impact misses the target.
     pub fn apply_shot_along_ray(
         &self,
         origin: [f32; 3],
@@ -1220,8 +1220,8 @@ impl GameEngine {
         next <= 0.5
     }
 
-    /// Leva o ped de `cur` a `next` de vida: pela native de dano (morte normal) quando a script
-    /// thread esta ativa; senao direto no componente de vida.
+    /// Takes the ped from `cur` to `next` health: through the damage native (normal death) when the script
+    /// thread is active; otherwise straight on the health component.
     pub fn damage_ped(&self, ped: usize, cur: f32, next: f32) {
         let amount = if next <= 0.5 { cur + 100.0 } else { cur - next };
         let queued = self.get_script_handle(ped).is_some_and(|h| {
@@ -1243,7 +1243,7 @@ impl GameEngine {
         if m == self.rvas.protag_model_hash_1 {
             return Protag::Lucia;
         }
-        // SAFETY: is_ped_protag_male / female recebem CPed* valido.
+        // SAFETY: is_ped_protag_male / female receive a valid CPed*.
         unsafe {
             let is_m: extern "system" fn(u64) -> u8 =
                 std::mem::transmute(self.base + self.rvas.is_ped_protag_male);
@@ -1259,12 +1259,12 @@ impl GameEngine {
         Protag::Custom
     }
 
-    /// Resolve `model_hash64` para `fwModelId` (tentando flag 0 e depois bypass flag 1).
+    /// Resolves `model_hash64` to `fwModelId` (trying flag 0 and then bypass flag 1).
     pub fn resolve_model_id(&self, hash64: u64) -> u32 {
         if hash64 == 0 {
             return INVALID_MODEL_ID;
         }
-        // SAFETY: ABI verificada `get_model_id_from_hash64(hash64: u64, out: *mut u32, flag: u32)`.
+        // SAFETY: verified ABI `get_model_id_from_hash64(hash64: u64, out: *mut u32, flag: u32)`.
         unsafe {
             let get_id: extern "system" fn(u64, *mut u32, u32) =
                 std::mem::transmute(self.base + self.rvas.get_model_id_from_hash64);
@@ -1277,14 +1277,14 @@ impl GameEngine {
         }
     }
 
-    /// Verifica se o modelo esta carregado via `is_model_loaded_by_id (0x005f_30e0)`;
-    /// caso nao esteja, solicita streaming via `request_model_by_id(&mut token, mid)`.
+    /// Checks whether the model is loaded via `is_model_loaded_by_id (0x005f_30e0)`;
+    /// if it is not, requests streaming via `request_model_by_id(&mut token, mid)`.
     pub fn ensure_model_loaded(&mut self, model_hash64: u64) -> Option<u32> {
         let mid = self.resolve_model_id(model_hash64);
         if (mid & INVALID_MODEL_ID) == INVALID_MODEL_ID {
             return None;
         }
-        // SAFETY: ABI verificada `is_model_loaded_by_id(u32) -> u8` e `request_model_by_id(*mut u32, u32) -> *mut u32`.
+        // SAFETY: verified ABI `is_model_loaded_by_id(u32) -> u8` and `request_model_by_id(*mut u32, u32) -> *mut u32`.
         unsafe {
             let is_loaded: extern "system" fn(u32) -> u8 =
                 std::mem::transmute(self.base + self.rvas.is_model_loaded_by_id);
@@ -1298,7 +1298,7 @@ impl GameEngine {
         }
     }
 
-    /// Cria um ped na main thread seguindo a sequencia exata verificada na 1.0.2.1.
+    /// Creates a ped on the main thread following the exact sequence verified on 1.0.2.1.
     pub fn spawn_ped_direct(
         &self,
         model_id: u32,
@@ -1306,7 +1306,7 @@ impl GameEngine {
         heading: f32,
         _as_companion: bool,
     ) -> Option<usize> {
-        // SAFETY: ABIs verificadas na build 1.0.2.1 (`spawn_coop_peer_ped` / `PedCreationParams`).
+        // SAFETY: ABIs verified on build 1.0.2.1 (`spawn_coop_peer_ped` / `PedCreationParams`).
         unsafe {
             let (s, c) = heading.sin_cos();
             let mat = Mat44([
@@ -1360,7 +1360,7 @@ impl GameEngine {
                 std::mem::transmute(self.base + self.rvas.reset_entity_alpha);
             reset_alpha(new_ped as u64);
 
-            // Veste MetaPeds (Jason, Lucia, NPCs) para NUNCA nascerem invisiveis!
+            // Dresses MetaPeds (Jason, Lucia, NPCs) so they NEVER spawn invisible!
             self.dress_metaped(new_ped, 0);
 
             let set_own: extern "system" fn(u64, u32) =
@@ -1375,13 +1375,13 @@ impl GameEngine {
         }
     }
 
-    /// Procura o primeiro outfit valido para `metaped_key` (`model_info + 0x21c`)
-    /// dentro de `meta_ped_outfit_store (0x78a9640)` — essencial para Jason e Lucia.
+    /// Looks for the first valid outfit for `metaped_key` (`model_info + 0x21c`)
+    /// inside `meta_ped_outfit_store (0x78a9640)`, essential for Jason and Lucia.
     fn first_metaped_outfit_for_key(&self, metaped_key: u32) -> Option<u32> {
         if metaped_key == 0 || self.rvas.meta_ped_outfit_store == 0 {
             return None;
         }
-        // SAFETY: leitura do hash table `meta_ped_outfit_store` na build 1.0.2.1.
+        // SAFETY: read of the `meta_ped_outfit_store` hash table on build 1.0.2.1.
         unsafe {
             let store = rd::<usize>(self.base + self.rvas.meta_ped_outfit_store);
             if !is_valid_ptr(store) {
@@ -1432,13 +1432,13 @@ impl GameEngine {
         }
     }
 
-    /// Aplica outfit MetaPed HD (LOD0) no ped recem-criado para que Jason/Lucia/NPCs
-    /// sejam 100% renderizados e vestidos (evita fantasma invisivel com stack vazia).
+    /// Applies a HD MetaPed outfit (LOD0) to the freshly created ped so that Jason/Lucia/NPCs
+    /// are 100% rendered and dressed (avoids an invisible ghost with an empty stack).
     pub fn dress_metaped(&self, ped: usize, preferred_outfit_hash: u32) -> u32 {
         if !self.is_ped_live(ped) {
             return 0;
         }
-        // SAFETY: ABIs verificadas (`lookup_metaped_outfit`, `pick_random_metaped_outfit`, `stream_and_apply_metaped_outfit`).
+        // SAFETY: verified ABIs (`lookup_metaped_outfit`, `pick_random_metaped_outfit`, `stream_and_apply_metaped_outfit`).
         unsafe {
             let mi = rd::<usize>(ped + self.rvas.entity_model_info_off);
             if !is_valid_ptr(mi) {
@@ -1473,7 +1473,7 @@ impl GameEngine {
             if oh.outfit_hash == 0 {
                 return 0;
             }
-            // Forca LOD0..LOD3 HD no MetaPed
+            // Forces LOD0..LOD3 HD on the MetaPed
             oh.flags = (oh.flags & !0x00FF_0000) | 0x000F_0000;
             let mut out_token = [0u32; 4];
             let zero = AlignedZero32::default();
@@ -1506,7 +1506,7 @@ impl GameEngine {
         let Some(new_ped) = self.spawn_ped_direct(model_id, pos, heading, false) else {
             return false;
         };
-        // SAFETY: ABI verificada `change_player_ped_mgr(mgr, new_ped, 0, 1, 0) -> u8`.
+        // SAFETY: verified ABI `change_player_ped_mgr(mgr, new_ped, 0, 1, 0) -> u8`.
         unsafe {
             let get_mgr: extern "system" fn() -> u64 =
                 std::mem::transmute(self.base + self.rvas.get_player_swap_mgr);
@@ -1529,7 +1529,7 @@ impl GameEngine {
         if !is_valid_ptr(ent) || !vel.iter().all(|c| c.is_finite()) {
             return;
         }
-        // SAFETY: ABI verificada `SetEntityVelocity(ph_inst, ent_id, &Vec4A, 1)`.
+        // SAFETY: verified ABI `SetEntityVelocity(ph_inst, ent_id, &Vec4A, 1)`.
         unsafe {
             let ph_inst = rd::<usize>(ent + self.rvas.entity_ph_inst);
             let ent_id = rd::<u32>(ent + self.rvas.ped_entity_id);
@@ -1543,13 +1543,13 @@ impl GameEngine {
         }
     }
 
-    /// Move qualquer ped via `CEntity::SetMatrix` (`vtable + 0x170`) ou `ped_teleport` para saltos longos,
-    /// preservando `scale_w` e usando `pack_sector_pos`.
+    /// Moves any ped via `CEntity::SetMatrix` (`vtable + 0x170`) or `ped_teleport` for long jumps,
+    /// preserving `scale_w` and using `pack_sector_pos`.
     pub fn move_ped(&self, ped: usize, pos: [f32; 3], vel: [f32; 3], heading: f32, hard_tp: bool) {
         if !self.is_ped_live(ped) {
             return;
         }
-        // SAFETY: ABIs verificadas (`ped_teleport` 7 args / `vtable+0x170` `SetMatrix` 5 args).
+        // SAFETY: verified ABIs (`ped_teleport` 7 args / `vtable+0x170` `SetMatrix` 5 args).
         unsafe {
             if hard_tp {
                 let p4 = Vec4A([pos[0], pos[1], pos[2], 0.0]);
@@ -1585,7 +1585,7 @@ impl GameEngine {
         if !self.is_vehicle_live(veh) {
             return;
         }
-        // SAFETY: `CEntity::SetMatrix` (`vtable + 0x170`) com `pack_sector_pos`.
+        // SAFETY: `CEntity::SetMatrix` (`vtable + 0x170`) with `pack_sector_pos`.
         unsafe {
             let vtable = rd::<usize>(veh);
             if is_valid_ptr(vtable) {
@@ -1611,7 +1611,7 @@ impl GameEngine {
         if !self.is_ped_live(ped) {
             return;
         }
-        // SAFETY: ABI verificada `destroy_entity(ent: u64, flag: u8)`.
+        // SAFETY: verified ABI `destroy_entity(ent: u64, flag: u8)`.
         unsafe {
             let f: extern "system" fn(u64, u8) =
                 std::mem::transmute(self.base + self.rvas.destroy_entity);
@@ -1623,7 +1623,7 @@ impl GameEngine {
         if !self.is_vehicle_live(veh) {
             return;
         }
-        // SAFETY: ABI verificada `destroy_entity(ent: u64, flag: u8)`.
+        // SAFETY: verified ABI `destroy_entity(ent: u64, flag: u8)`.
         unsafe {
             let f: extern "system" fn(u64, u8) =
                 std::mem::transmute(self.base + self.rvas.destroy_entity);
@@ -1635,7 +1635,7 @@ impl GameEngine {
         if !self.is_object_live(obj) {
             return;
         }
-        // SAFETY: ABI verificada `destroy_entity(ent: u64, flag: u8)`.
+        // SAFETY: verified ABI `destroy_entity(ent: u64, flag: u8)`.
         unsafe {
             let f: extern "system" fn(u64, u8) =
                 std::mem::transmute(self.base + self.rvas.destroy_entity);
@@ -1647,7 +1647,7 @@ impl GameEngine {
         if !self.is_object_live(obj) || !pos.iter().all(|v| v.is_finite()) {
             return;
         }
-        // SAFETY: `CEntity::SetMatrix` (`vtable + 0x170`) com `pack_sector_pos`.
+        // SAFETY: `CEntity::SetMatrix` (`vtable + 0x170`) with `pack_sector_pos`.
         unsafe {
             let vtable = rd::<usize>(obj);
             if is_valid_ptr(vtable) {
@@ -1668,8 +1668,8 @@ impl GameEngine {
         }
     }
 
-    /// Varre `object_pool (0x0abb_e2e8)` num raio ao redor de `origin`, retornando
-    /// `(obj_ptr, model_hash64, pos, heading)` para detectar bolsas/espolios/armas dropadas no chao.
+    /// Scans `object_pool (0x0abb_e2e8)` in a radius around `origin`, returning
+    /// `(obj_ptr, model_hash64, pos, heading)` to detect bags/loot/weapons dropped on the ground.
     pub fn scan_objects_near(
         &self,
         origin: [f32; 3],
@@ -1692,8 +1692,8 @@ impl GameEngine {
         out
     }
 
-    /// Spawna um objeto fisico/dinamico (bolsa, espolio, joia, arma, caixa) direto na main thread
-    /// via `object_params_init (0x0086_e840)` + `create_object_direct (0x0127_6fa0)` (streaming interno).
+    /// Spawns a physical/dynamic object (bag, loot, jewel, weapon, crate) straight on the main thread
+    /// via `object_params_init (0x0086_e840)` + `create_object_direct (0x0127_6fa0)` (internal streaming).
     pub fn spawn_object_direct(&self, hash64: u64, pos: [f32; 3], dynamic: bool) -> bool {
         if hash64 == 0
             || self.rvas.object_params_init == 0
@@ -1706,7 +1706,7 @@ impl GameEngine {
         if (model_id & INVALID_MODEL_ID) == INVALID_MODEL_ID {
             return false;
         }
-        // SAFETY: ABIs verificadas na build 1.0.2.1 (`finish_prop_spawn_at`, 100% scrThread-free).
+        // SAFETY: ABIs verified on build 1.0.2.1 (`finish_prop_spawn_at`, 100% scrThread-free).
         unsafe {
             let mut params = ObjectCreationParams::default();
             let init_fn: extern "system" fn(*mut ObjectCreationParams, u64, u32) -> *mut u8 =
@@ -1747,7 +1747,7 @@ impl GameEngine {
         }
     }
 
-    /// Localiza um `CObject*` recem-criado no `object_pool` pelo `hash64` perto de `pos`.
+    /// Locates a freshly created `CObject*` in `object_pool` by its `hash64` near `pos`.
     pub fn find_new_object_by_hash(
         &self,
         hash64: u64,
@@ -1774,8 +1774,8 @@ impl GameEngine {
         best.map(|(e, _)| e)
     }
 
-    /// Entrega dinheiro (`currency_cash_hash`) ou qualquer item/espolio real (Bolsa de Dinheiro,
-    /// Joias, Ouro, Duffel Bag) diretamente no inventario do jogador com notificacao oficial no HUD!
+    /// Delivers money (`currency_cash_hash`) or any real item/loot (Money Bag,
+    /// Jewels, Gold, Duffel Bag) straight into the player inventory with an official HUD notification!
     pub fn give_inventory_item_or_cash(&self, ped: usize, item_hash: u32, qty: i64) -> bool {
         if item_hash == 0
             || qty <= 0
@@ -1784,7 +1784,7 @@ impl GameEngine {
         {
             return false;
         }
-        // SAFETY: ABIs verificadas (`get_ped_inventory`/`get_ped_inv_alt` + `inv_add_item_direct_slot`).
+        // SAFETY: verified ABIs (`get_ped_inventory`/`get_ped_inv_alt` + `inv_add_item_direct_slot`).
         unsafe {
             let ent_id = rd::<u32>(ped + self.rvas.ped_entity_id);
             if ent_id == 0 {
@@ -1836,7 +1836,7 @@ impl GameEngine {
         self.give_inventory_item_or_cash(ped, self.rvas.currency_cash_hash, amount)
     }
 
-    /// Equipa ou remove a Bolsa de Assalto (Duffel Bag 3D) nas costas de qualquer `CPed*`.
+    /// Equips or removes the Heist Bag (3D Duffel Bag) on the back of any `CPed*`.
     pub fn set_ped_duffel_bag(&self, ped: usize, enable: bool) -> bool {
         if !self.is_ped_live(ped) {
             return false;
@@ -1848,7 +1848,7 @@ impl GameEngine {
             let Some(ped_h) = self.get_script_handle(ped) else {
                 return false;
             };
-            // SAFETY: ABI verificada `remove_shop_item_by_cat(&ped_h, cat_hash)`.
+            // SAFETY: verified ABI `remove_shop_item_by_cat(&ped_h, cat_hash)`.
             unsafe {
                 let rem: extern "system" fn(*const ScriptHandle, u32) =
                     std::mem::transmute(self.base + self.rvas.remove_shop_item_by_cat);
@@ -1856,12 +1856,12 @@ impl GameEngine {
             }
             return true;
         }
-        // Equipa item real no inventario (se aplicavel) e aplica o mesh 3D da Duffel Bag em modo MERGE
+        // Equips the real item in the inventory (if applicable) and applies the 3D Duffel Bag mesh in MERGE mode
         let _ = self.give_inventory_item_or_cash(ped, self.rvas.item_hash_duffel_bag, 1);
         if self.rvas.apply_metaped_item_direct == 0 {
             return true;
         }
-        // SAFETY: ABI verificada `apply_metaped_item_direct(ped, &h12, mode=1 MERGE, null, &zero32, &zero32)`.
+        // SAFETY: verified ABI `apply_metaped_item_direct(ped, &h12, mode=1 MERGE, null, &zero32, &zero32)`.
         unsafe {
             let mi = rd::<usize>(ped + self.rvas.entity_model_info_off);
             if !is_valid_ptr(mi) {
@@ -1893,7 +1893,7 @@ impl GameEngine {
             apply_direct(
                 ped as u64,
                 &h12,
-                1, // MERGE: nao remove roupas atuais!
+                1, // MERGE: does not remove the current clothes!
                 std::ptr::null(),
                 &zero.0,
                 &zero.0,
@@ -1902,7 +1902,7 @@ impl GameEngine {
     }
 
     pub fn enforce_realtime_clock(&self) -> f32 {
-        // SAFETY: globais escalares de tempo na main thread.
+        // SAFETY: scalar time globals on the main thread.
         unsafe {
             let live = rd::<f32>(self.base + self.rvas.fw_timer_time_scale);
             if live.is_finite() && live < 0.98 && live > 0.01 {
@@ -1918,7 +1918,7 @@ impl GameEngine {
 
     pub fn apply_shared_timescale(&self, scale: f32) {
         let clamped = scale.clamp(0.15, 1.0);
-        // SAFETY: ajusta combinador e chama SET_TIME_SCALE na main thread.
+        // SAFETY: adjusts the combiner and calls SET_TIME_SCALE on the main thread.
         unsafe {
             wr::<u32>(
                 self.base + self.rvas.time_scale_max_mode,
@@ -1931,7 +1931,7 @@ impl GameEngine {
     }
 
     pub fn set_local_population_suppressed(&mut self, suppress: bool) {
-        // SAFETY: floats de densidade de populacao do RAGE na main thread.
+        // SAFETY: RAGE population density floats on the main thread.
         unsafe {
             if suppress {
                 if self.saved_ped_density.is_none() {
@@ -1983,14 +1983,14 @@ impl GameEngine {
         let (veh_model, veh_pos, veh_heading, siren_on) = if veh != 0 && self.is_vehicle_live(veh) {
             let m = self.entity_model_hash64(veh);
             let (vp, vh) = self.entity_pos_heading(veh).unwrap_or((pos, heading));
-            // SAFETY: offset veh_siren_flags validado em rvas.json.
+            // SAFETY: veh_siren_flags offset validated in rvas.json.
             let siren = unsafe { (rd::<u32>(veh + self.rvas.veh_siren_flags) & 1) != 0 };
             (m, vp, vh, siren)
         } else {
             (0, [0.0; 3], 0.0, false)
         };
 
-        // SAFETY: leitura de relogio, clima, time_scale e missao ativa.
+        // SAFETY: read of clock, weather, time_scale and active mission.
         let (clock_hour, clock_min, weather_hash, time_scale, in_mission) = unsafe {
             let clk = self.base + self.rvas.clock_datetime;
             let h = rd::<i32>(clk + self.rvas.clock_hour).clamp(0, 23) as u8;
@@ -2080,7 +2080,7 @@ impl GameEngine {
             if exclude_ptrs.contains(&ent) {
                 return;
             }
-            // NUNCA envia peds sentados dentro de carros (sem o carro replicado, eles flutuavam no ar!)
+            // NEVER sends peds sitting inside cars (without the replicated car they floated in the air!)
             if self.read_ped_vehicle_ptr(ent).is_some() {
                 return;
             }
@@ -2123,8 +2123,8 @@ impl GameEngine {
             .collect()
     }
 
-    /// Ajusta a altura Z de um ped a pe usando `WorldProbe` raycast para colar os pes no chao
-    /// (evita NPCs replicados spawnarem ou teleportarem flutuando no ar).
+    /// Adjusts the Z height of a standing ped using a `WorldProbe` raycast to stick the feet to the ground
+    /// (avoids replicated NPCs spawning or teleporting while floating in the air).
     pub fn snap_ped_pos_to_ground(&self, pos: [f32; 3]) -> [f32; 3] {
         let start = [pos[0], pos[1], pos[2] + 1.2];
         let end = [pos[0], pos[1], pos[2] - 5.0];
@@ -2135,8 +2135,8 @@ impl GameEngine {
         }
     }
 
-    /// Remove gradualmente (ate `max_remove` por chamada) pedestres ambientes locais antigos no Cliente
-    /// quando o modo espelhado do Host esta ativo, para que os NPCs locais nao se misturem com os do Host.
+    /// Gradually removes (up to `max_remove` per call) old local ambient pedestrians on the Client
+    /// when the Host mirrored mode is active, so the local NPCs do not mix with the Host ones.
     pub fn purge_local_ambient_peds(
         &self,
         origin: [f32; 3],
@@ -2150,7 +2150,7 @@ impl GameEngine {
             if victims.len() >= max_remove || keep_ptrs.contains(&ent) {
                 return;
             }
-            // Preserva peds dentro de carros para nao deixar carros fantasma rodando sem motorista
+            // Preserves peds inside cars so ghost cars are not left running without a driver
             if self.read_ped_vehicle_ptr(ent).is_some() {
                 return;
             }
@@ -2169,7 +2169,7 @@ impl GameEngine {
     }
 
     fn iter_pool<F: FnMut(usize)>(&self, pool_rva: usize, mut cb: F) {
-        // SAFETY: leitura do cabecalho padrao de fwBasePool.
+        // SAFETY: read of the standard fwBasePool header.
         unsafe {
             let pool = rd::<usize>(self.base + pool_rva);
             if !is_valid_ptr(pool) {
@@ -2204,7 +2204,7 @@ impl GameEngine {
     }
 
     pub fn set_clock(&self, hour: u8, minute: u8) {
-        // SAFETY: ABI verificada `clock_set_time(h, m, s)`.
+        // SAFETY: verified ABI `clock_set_time(h, m, s)`.
         unsafe {
             let f: extern "system" fn(i32, i32, i32) =
                 std::mem::transmute(self.base + self.rvas.clock_set_time);
@@ -2216,7 +2216,7 @@ impl GameEngine {
         if weather_idx == 0 || weather_idx > 32 {
             return;
         }
-        // SAFETY: ABI verificada `force_weather(prev, next, interp, lock)`.
+        // SAFETY: verified ABI `force_weather(prev, next, interp, lock)`.
         unsafe {
             let f: extern "system" fn(i32, i32, f32, u8) =
                 std::mem::transmute(self.base + self.rvas.force_weather);
@@ -2226,7 +2226,7 @@ impl GameEngine {
 
     #[allow(dead_code)]
     pub fn clear_local_mission_if_needed(&self) {
-        // SAFETY: impede disparo duplicado de missao da historia no Cliente.
+        // SAFETY: prevents the story mission from firing twice on the Client.
         unsafe {
             let mgr = rd::<usize>(self.base + self.rvas.g_mission_mgr);
             if is_valid_ptr(mgr) {
@@ -2241,7 +2241,7 @@ impl GameEngine {
         if !self.is_ped_live(ped) {
             return 0;
         }
-        // SAFETY: ABI verificada `get_ped_metaped_comp(ent_id) -> comp` -> `slot0 + 0x3e0`.
+        // SAFETY: verified ABI `get_ped_metaped_comp(ent_id) -> comp` -> `slot0 + 0x3e0`.
         unsafe {
             let ent_id = rd::<u32>(ped + self.rvas.ped_entity_id);
             if ent_id == 0 {
@@ -2269,8 +2269,8 @@ impl GameEngine {
         }
     }
 
-    /// Encontra um veiculo existente do modelo `hash64` proximo de `pos`, ou spawna um novo
-    /// (desvinculando `cheat_vehicle_handle` antes para nao apagar outros carros) e devolve o `CVehicle*`.
+    /// Finds an existing vehicle of model `hash64` near `pos`, or spawns a new one
+    /// (unbinding `cheat_vehicle_handle` first so other cars are not erased) and returns the `CVehicle*`.
     pub fn find_or_spawn_peer_vehicle(
         &mut self,
         hash64: u64,
@@ -2280,7 +2280,7 @@ impl GameEngine {
         if hash64 == 0 {
             return None;
         }
-        // 1. Reaproveita carro do mesmo modelo ja presente a <= 12 m (ex.: voces dois perto do mesmo carro!)
+        // 1. Reuses a car of the same model already present at <= 12 m (e.g.: the two of you near the same car!)
         let mut best: Option<(usize, f32)> = None;
         let max_d2 = 12.0 * 12.0;
         self.iter_pool(self.rvas.vehicle_pool, |ent| {
@@ -2302,12 +2302,12 @@ impl GameEngine {
             return Some(veh);
         }
 
-        // 2. Spawna o carro via `spawn_cheat_vehicle` (limpando handle anterior para preservar carros existentes)
+        // 2. Spawns the car via `spawn_cheat_vehicle` (clearing the previous handle to preserve existing cars)
         if self.rvas.spawn_cheat_vehicle == 0 || self.rvas.get_entity_from_handle == 0 {
             return None;
         }
         self.ensure_model_loaded(hash64)?;
-        // SAFETY: ABIs verificadas (`cheat_vehicle_handle`, `spawn_cheat_vehicle`, `get_entity_from_handle`).
+        // SAFETY: verified ABIs (`cheat_vehicle_handle`, `spawn_cheat_vehicle`, `get_entity_from_handle`).
         unsafe {
             if self.rvas.cheat_vehicle_handle != 0 {
                 wr::<u32>(self.base + self.rvas.cheat_vehicle_handle, 0x0001_FFFF);
@@ -2321,7 +2321,7 @@ impl GameEngine {
                     let get_ent: extern "system" fn(u32) -> u64 =
                         std::mem::transmute(self.base + self.rvas.get_entity_from_handle);
                     let veh = get_ent(h) as usize;
-                    // Desvincula imediatamente para nunca apagar esse carro no proximo spawn
+                    // Unbinds immediately so this car is never erased on the next spawn
                     wr::<u32>(self.base + self.rvas.cheat_vehicle_handle, 0x0001_FFFF);
                     if self.is_vehicle_live(veh) {
                         return Some(veh);
@@ -2338,7 +2338,7 @@ impl GameEngine {
             return false;
         }
         let _ = self.ensure_model_loaded(hash64);
-        // SAFETY: ABI verificada `spawn_cheat_vehicle(hash64: u64)` na main thread.
+        // SAFETY: verified ABI `spawn_cheat_vehicle(hash64: u64)` on the main thread.
         unsafe {
             let f: extern "system" fn(u64) =
                 std::mem::transmute(self.base + self.rvas.spawn_cheat_vehicle);
@@ -2347,9 +2347,9 @@ impl GameEngine {
         true
     }
 
-    /// Radio que o jogador local esta ouvindo: `(estacao, faixa, posicao)`; `None` se desligada.
+    /// Radio the local player is listening to: `(station, track, position)`; `None` if off.
     pub fn radio_now(&self) -> Option<(u8, u32, f32)> {
-        // SAFETY: corpos das natives de radio da 1.0.2.1 (so leem o gerenciador de audio).
+        // SAFETY: bodies of the radio natives of 1.0.2.1 (they only read the audio manager).
         unsafe {
             let get: extern "system" fn() -> i32 =
                 std::mem::transmute(self.base + self.rvas.radio_get_station);
@@ -2363,7 +2363,7 @@ impl GameEngine {
     }
 
     fn radio_track(&self, station: i32) -> (u32, f32) {
-        // SAFETY: `radio_track_id(out, estacao)` e `radio_track_time(estacao) -> f32`.
+        // SAFETY: `radio_track_id(out, station)` and `radio_track_time(station) -> f32`.
         unsafe {
             let id: extern "system" fn(*mut u32, i32) =
                 std::mem::transmute(self.base + self.rvas.radio_track_id);
@@ -2376,7 +2376,7 @@ impl GameEngine {
     }
 
     pub fn radio_set_station(&self, station: u8) {
-        // SAFETY: `SET_RADIO_TO_STATION_INDEX`: so grava a estacao pedida se o jogador existir.
+        // SAFETY: `SET_RADIO_TO_STATION_INDEX`: only writes the requested station if the player exists.
         unsafe {
             let f: extern "system" fn(i32) =
                 std::mem::transmute(self.base + self.rvas.radio_set_station);
@@ -2384,7 +2384,7 @@ impl GameEngine {
         }
     }
 
-    /// Alinha a faixa da estacao com o tempo do parceiro (so quando e a mesma musica).
+    /// Aligns the station track with the partner time (only when it is the same song).
     pub fn radio_align(&self, station: u8, track: u32, time: f32) -> bool {
         let (my_track, my_time) = self.radio_track(i32::from(station));
         if my_track == 0 || my_track != track || !time.is_finite() || !my_time.is_finite() {
@@ -2394,7 +2394,7 @@ impl GameEngine {
         if delta.abs() < 2.5 {
             return false;
         }
-        // SAFETY: pulo relativo na estacao (`estacao+0x3a8 += delta`).
+        // SAFETY: relative jump on the station (`station+0x3a8 += delta`).
         unsafe {
             let f: extern "system" fn(i32, f32) -> u8 =
                 std::mem::transmute(self.base + self.rvas.radio_skip_time);
@@ -2402,8 +2402,8 @@ impl GameEngine {
         }
     }
 
-    /// Captura o objeto do veiculo e todos os seus componentes ECS em texto (uma linha por bloco),
-    /// para comparar antes/depois de pintar e achar onde ficam cor e plotagem.
+    /// Captures the vehicle object and all its ECS components as text (one line per block),
+    /// to compare before/after painting and find where color and livery live.
     pub fn dump_vehicle_components(&self, veh: usize) -> Option<String> {
         use std::fmt::Write as _;
         if !self.is_vehicle_live(veh) {
@@ -2425,7 +2425,7 @@ impl GameEngine {
             let _ = writeln!(out, "E 4096 {}", hex(&b));
         }
         if handle & 0x003e_0000 != 0x0004_0000 {
-            let _ = writeln!(out, "# handle fora do tipo 0x40000; sem componentes");
+            let _ = writeln!(out, "# handle outside type 0x40000; no components");
             return Some(out);
         }
         let width = u32::from_le_bytes(
@@ -2452,7 +2452,7 @@ impl GameEngine {
                 continue;
             };
             if stride == 0 || stride > 0x4000 {
-                let _ = writeln!(out, "# S{slot} idx={idx} stride={stride:#x} ignorado");
+                let _ = writeln!(out, "# S{slot} idx={idx} stride={stride:#x} ignored");
                 continue;
             }
             let addr = base as usize + idx as usize * stride as usize;
@@ -2468,7 +2468,7 @@ impl GameEngine {
             return;
         }
         let p = Vec4A([pos[0], pos[1], pos[2], 0.0]);
-        // SAFETY: ABI verificada `ADD_EXPLOSION` 7-arg main-thread wrapper.
+        // SAFETY: verified ABI `ADD_EXPLOSION` 7-arg main-thread wrapper.
         unsafe {
             let f: extern "system" fn(*const [f32; 4], i32, u32, f32, u8, u8, f32) =
                 std::mem::transmute(self.base + self.rvas.add_explosion_native);
@@ -2481,7 +2481,7 @@ impl GameEngine {
         let mut cstr = Vec::with_capacity(text.len() + 1);
         cstr.extend_from_slice(text.as_bytes());
         cstr.push(0);
-        // SAFETY: ui_game_feed_post exibe notificacao nativa no canto do GTA VI.
+        // SAFETY: ui_game_feed_post shows a native notification in the corner of GTA VI.
         unsafe {
             let f: extern "system" fn(*const u8, *const c_void) =
                 std::mem::transmute(self.base + self.rvas.ui_game_feed_post);

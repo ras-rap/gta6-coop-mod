@@ -1,10 +1,10 @@
-//! Proxy transparente `dxgi.dll` com chain-loading + detector de `game_base`
-//! (`game_scarlett_master.exe` 1.0.2.1) + hook `E8` no `main_tick` + Hot-Reload
-//! ao vivo de `coopStuff\coop_core.dll` (tecla F6).
+//! Transparent `dxgi.dll` proxy with chain-loading + `game_base` detector
+//! (`game_scarlett_master.exe` 1.0.2.1) + `E8` hook on `main_tick` + live hot reload
+//! of `coopStuff\coop_core.dll` (F6 key).
 //!
-//! Projetado para ZERO conflito com Streamline (DLSS FG), Reflex, Menyoo-DX12,
-//! OptiScaler e ReShade: encaminha os 20 exports de `dxgi.dll` via tail-jumps
-//! x64 puros sem tocar nas vtables DXGI/SwapChain.
+//! Designed for ZERO conflict with Streamline (DLSS FG), Reflex, Menyoo-DX12,
+//! OptiScaler and ReShade: forwards the 20 exports of `dxgi.dll` through pure
+//! x64 tail-jumps without touching the DXGI/SwapChain vtables.
 
 mod dxgi_chain;
 mod game_hook;
@@ -22,14 +22,14 @@ unsafe extern "system" {
     fn DisableThreadLibraryCalls(hlibmodule: *mut c_void) -> i32;
 }
 
-/// Marker usado por instaladores para reconhecer nossa proxy DLL.
+/// Marker used by installers to recognise our proxy DLL.
 #[unsafe(no_mangle)]
 pub static COOP_DXGI_PROXY_MARKER: [u8; 24] = *b"GTA6CoopDXGIProxyV1_000\0";
 
-/// Ponto de entrada Win32 da DLL proxy.
+/// Win32 entry point of the proxy DLL.
 ///
 /// # Safety
-/// Chamado pelo loader do Windows com um `hinst` valido.
+/// Called by the Windows loader with a valid `hinst`.
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn DllMain(
     hinst: *mut c_void,
@@ -38,7 +38,7 @@ pub unsafe extern "system" fn DllMain(
 ) -> i32 {
     match reason {
         DLL_PROCESS_ATTACH => {
-            // SAFETY: hinst e o HMODULE valido entregue pelo loader do Windows.
+            // SAFETY: hinst is the valid HMODULE handed over by the Windows loader.
             unsafe {
                 DisableThreadLibraryCalls(hinst);
             }

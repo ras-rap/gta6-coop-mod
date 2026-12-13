@@ -30,7 +30,7 @@ $DxgiDst = Join-Path $BinDir "dxgi.dll"
 $StuffDir = Join-Path $BinDir "coopStuff"
 New-Item -ItemType Directory -Force -Path $StuffDir | Out-Null
 
-# Se existir outra dxgi.dll (ex.: Menyoo/ReShade), preserva em dxgi.dll.bak para chain-loading automatico!
+# If another dxgi.dll exists (e.g. Menyoo/ReShade), keep it as dxgi.dll.bak for automatic chain-loading!
 if (Test-Path -LiteralPath $DxgiDst) {
     $raw = [System.IO.File]::ReadAllBytes($DxgiDst)
     $txt = [System.Text.Encoding]::ASCII.GetString($raw)
@@ -47,7 +47,7 @@ Write-Host "[2/3] Installing dxgi.dll and coopStuff\coop_core.dll into $BinDir..
 Copy-Item -LiteralPath $DxgiSrc -Destination $DxgiDst -Force
 Copy-Item -LiteralPath $CoreSrc -Destination (Join-Path $StuffDir "coop_core.dll") -Force
 
-# Copia rvas.json local do Menyoo se disponivel (opcional; defaults da 1.0.2.1 ja estao embutidos no coop_core.dll)
+# Copies the local Menyoo rvas.json when available (optional; the 1.0.2.1 defaults are already embedded in coop_core.dll)
 $MenyooRvas = "C:\games\Menyoo-DX12\Menyoo-DX12-v3.1.0-Windows-x64\menyooStuff\rvas.json"
 if ((Test-Path -LiteralPath $MenyooRvas) -and (-not (Test-Path -LiteralPath (Join-Path $StuffDir "rvas.json")))) {
     Copy-Item -LiteralPath $MenyooRvas -Destination (Join-Path $StuffDir "rvas.json") -Force

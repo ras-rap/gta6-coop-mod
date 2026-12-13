@@ -1,4 +1,4 @@
-//! Ponto de entrada C-ABI de `coop_core.dll` v1.4.10 (recarregavel ao vivo pelo `dxgi.dll`).
+//! C-ABI entry point of `coop_core.dll` v1.4.10 (hot reloadable through `dxgi.dll`).
 
 mod config;
 mod crash_log;
@@ -21,10 +21,10 @@ use std::sync::Mutex;
 
 static SESSION: Mutex<Option<CoopSession>> = Mutex::new(None);
 
-/// Inicializa o nucleo do Co-op com a base de memoria do jogo e o diretorio `coopStuff`.
+/// Initializes the Co-op core with the game memory base and the `coopStuff` directory.
 ///
 /// # Safety
-/// `stuff_dir_utf8` deve apontar para `stuff_dir_len` bytes validos de leitura.
+/// `stuff_dir_utf8` must point to `stuff_dir_len` valid, readable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn coop_core_init(
     game_base: usize,
@@ -34,7 +34,7 @@ pub unsafe extern "C" fn coop_core_init(
     if game_base == 0 || stuff_dir_utf8.is_null() || stuff_dir_len == 0 {
         return -1;
     }
-    // SAFETY: slice UTF-8 valido entregue pelo `coop-proxy`.
+    // SAFETY: valid UTF-8 slice handed over by `coop-proxy`.
     let dir_bytes = unsafe { std::slice::from_raw_parts(stuff_dir_utf8, stuff_dir_len) };
     let stuff_dir = PathBuf::from(String::from_utf8_lossy(dir_bytes).into_owned());
     let cfg = CoopConfig::load(&stuff_dir);
@@ -80,6 +80,6 @@ pub extern "C" fn coop_core_shutdown() {
         sess.shutdown();
     }
     drop(guard);
-    // Por ultimo: o handler aponta para o codigo desta DLL, que sai da memoria no reload.
+    // Last of all: the handler points into the code of this DLL, which leaves memory on reload.
     crash_log::uninstall();
 }

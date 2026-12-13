@@ -1,9 +1,9 @@
-//! Modulo de Assaltos Co-op em Free Roam (sincronizados Host -> Clientes via `CoopEvent::HeistState`).
+//! Co-op heists module in Free Roam (synced Host -> Clients through `CoopEvent::HeistState`).
 //!
-//! 3 modos prontos:
-//!   1. Assalto Relampago (3★): neutralizar 4 guardas -> escapar da policia juntos
-//!   2. Fuga Extrema (4★ SWAT): sobreviver e despistar 4 estrelas em dupla
-//!   3. Fuga da Dupla (Extracao 500m): escapar com 3★ ate o ponto de extracao
+//! 3 ready modes:
+//!   1. Lightning Heist (3★): neutralize 4 guards -> escape the police together
+//!   2. Extreme Escape (4★ SWAT): survive and shake off 4 stars as a duo
+//!   3. Duo Escape (500m Extraction): escape with 3★ to the extraction point
 
 use crate::engine::{GameEngine, LocalSnapshot, dist_sq};
 use coop_proto::CoopEvent;
@@ -31,9 +31,9 @@ impl HeistKind {
     pub fn title(self) -> &'static str {
         match self {
             Self::None => "",
-            Self::QuickRobbery => "ASSALTO RELAMPAGO (3★)",
-            Self::SwatPursuit => "FUGA EXTREMA SWAT (4★)",
-            Self::DuoExtraction => "EXTRACAO DA DUPLA (3★)",
+            Self::QuickRobbery => "LIGHTNING HEIST (3★)",
+            Self::SwatPursuit => "EXTREME SWAT ESCAPE (4★)",
+            Self::DuoExtraction => "DUO EXTRACTION (3★)",
         }
     }
 }
@@ -97,13 +97,13 @@ impl HeistManager {
         }
         let desc = match self.phase {
             HeistPhase::Idle => return None,
-            HeistPhase::EliminateGuards => format!("Neutralize os guardas ({} restantes)", self.remaining),
-            HeistPhase::EscapePolice => format!("Despiste a policia juntos ({}★)!", self.stars),
+            HeistPhase::EliminateGuards => format!("Neutralize the guards ({} remaining)", self.remaining),
+            HeistPhase::EscapePolice => format!("Shake the cops together ({}★)!", self.stars),
             HeistPhase::ReachExtraction => {
                 let d = dist_sq(player_pos, self.target_pos).sqrt();
-                format!("Va ao ponto de extracao ({d:.0} m)!")
+                format!("Go to the extraction point ({d:.0} m)!")
             }
-            HeistPhase::Completed => "CONCLUIDO COM SUCESSO! Parabens dupla!".to_string(),
+            HeistPhase::Completed => "COMPLETED SUCCESSFULLY! Congrats, duo!".to_string(),
         };
         Some(format!("{}: {desc}", self.kind.title()))
     }
@@ -126,7 +126,7 @@ impl HeistManager {
                     local.pos[1] + fwd[1] * 24.0,
                     local.pos[2],
                 ];
-                // Spawna ate 4 guardas usando o modelo carregado disponivel
+                // Spawns up to 4 guards using the loaded model available
                 let local_m = engine.entity_model_hash64(local.ped_ptr);
                 if let Some(mid) = engine.ensure_model_loaded(local_m) {
                     for i in 0..4 {
@@ -146,7 +146,7 @@ impl HeistManager {
                 }
                 self.remaining = self.guards.len() as u8;
                 if self.remaining == 0 {
-                    // Fallback direto para fuga se pool estiver cheio
+                    // Direct fallback to the escape if the pool is full
                     self.phase = HeistPhase::EscapePolice;
                     engine.set_wanted_level(local.ped_ptr, 3);
                 }
@@ -197,7 +197,7 @@ impl HeistManager {
         }
     }
 
-    /// Atualiza o estado do Assalto no Host e retorna `Some(CoopEvent)` quando houver mudanca.
+    /// Updates the heist state on the Host and returns `Some(CoopEvent)` when something changes.
     pub fn tick_host(&mut self, engine: &GameEngine, local: &LocalSnapshot) -> Option<CoopEvent> {
         if !self.is_active() {
             return None;
@@ -235,7 +235,7 @@ impl HeistManager {
                 }
             }
             HeistPhase::EscapePolice => {
-                // Espera pelo menos 6s apos ativar estrelas antes de checar fuga completa
+                // Waits at least 6s after enabling stars before checking for a complete escape
                 let elapsed = self.started_at.map(|t| t.elapsed().as_secs()).unwrap_or(0);
                 if elapsed >= 6 && local.wanted == 0 {
                     self.phase = HeistPhase::Completed;

@@ -1,16 +1,16 @@
-//! Ponte segura de Script Thread para a build `1.0.2.1` (`game_scarlett_master.exe`).
+//! Safe Script Thread bridge for build `1.0.2.1` (`game_scarlett_master.exe`).
 //!
-//! Instala um entry-hook limpo (com restauracao completa no `uninstall()` para Hot-Reload)
-//! em `PLAYER_PED_ID_HANDLER (0x0450_4480)`, elege a thread de script mais ativa e executa
-//! 1x por frame as natives reais do motor RAGE 9:
-//! - Leitura local: arma na mao, mira 3D (camera), tiro, agachar, pular, correr/sprint, escalar, nadar.
-//! - Controle de puppets (amigos online e Bot Parceiro):
-//!   * `TASK_GO_TO_COORD_ANY_MEANS` + `TASK_STAND_STILL` (andar/trotar/correr reais sem deslizar!)
-//!   * `TASK_DUCK` (agachar)
-//!   * `TASK_JUMP` (pular)
-//!   * `TASK_GO_TO_COORD_WHILE_AIMING_AT_COORD` (mirar e andar apontando a arma!)
-//!   * `SET_CURRENT_PED_WEAPON` + `GIVE_WEAPON_COLLECTION_TO_PED` (arma real na mao!)
-//!   * Protecao anti-fuga / anti-ragdoll / mission entity.
+//! Installs a clean entry-hook (with full restore in `uninstall()` for Hot-Reload)
+//! at `PLAYER_PED_ID_HANDLER (0x0450_4480)`, elects the most active script thread and runs
+//! once per frame the real RAGE 9 engine natives:
+//! - Local read: weapon in hand, 3D aim (camera), shot, crouch, jump, run/sprint, climb, swim.
+//! - Puppet control (online friends and Bot Partner):
+//!   * `TASK_GO_TO_COORD_ANY_MEANS` + `TASK_STAND_STILL` (real walk/trot/run with no sliding!)
+//!   * `TASK_DUCK` (crouch)
+//!   * `TASK_JUMP` (jump)
+//!   * `TASK_GO_TO_COORD_WHILE_AIMING_AT_COORD` (aim and walk with the weapon pointed!)
+//!   * `SET_CURRENT_PED_WEAPON` + `GIVE_WEAPON_COLLECTION_TO_PED` (real weapon in hand!)
+//!   * Anti-escape / anti-ragdoll / mission entity protection.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -30,7 +30,7 @@ unsafe extern "system" {
     fn GetCurrentProcess() -> *mut c_void;
 }
 
-/// Handler de `PLAYER_PED_ID` na 1.0.2.1 e seus 7 bytes originais:
+/// `PLAYER_PED_ID` handler in 1.0.2.1 and its 7 original bytes:
 /// `push rsi; push rdi; push rbx; sub rsp, 0x30`
 const PLAYER_PED_ID_HANDLER: usize = 0x0450_4480;
 const PLAYER_PED_ID_PROLOGUE: [u8; 7] = [0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x30];
@@ -57,7 +57,7 @@ mod nat {
     pub const FREEZE_ENTITY_POSITION: usize = 0x03c0_8a00;
     pub const SET_ENTITY_DYNAMIC: usize = 0x03c1_38e0;
 
-    // Estados do jogador local
+    // Local player state
     pub const IS_PED_JUMPING: usize = 0x04bd_0ea0;
     pub const IS_PED_SWIMMING: usize = 0x04bd_1ab0;
     pub const IS_PED_FALLING: usize = 0x04bd_0500;
@@ -67,13 +67,13 @@ mod nat {
     pub const IS_PED_RUNNING: usize = 0x044c_1430;
     pub const IS_PED_SPRINTING: usize = 0x044c_14b0;
     pub const IS_PED_DUCKING: usize = 0x04bd_0260;
-    /// `_0x2BFDD4D201674F42` (logo apos `IS_PED_IN_COMBAT`): componente do ped `+0x41 & 0x10`.
+    /// `_0x2BFDD4D201674F42` (right after `IS_PED_IN_COMBAT`): ped component `+0x41 & 0x10`.
     pub const IS_PED_IN_COVER: usize = 0x03cd_4730;
     pub const GET_PED_BONE_COORDS: usize = 0x04bc_bf70;
     pub const TASK_PUT_PED_DIRECTLY_INTO_COVER: usize = 0x044c_7cf0;
     pub const APPLY_DAMAGE_TO_PED: usize = 0x04bd_88b0;
 
-    // Camera / Mira / Arma
+    // Camera / Aim / Weapon
     pub const GET_CURRENT_PED_WEAPON: usize = 0x04a8_2950;
     pub const SET_CURRENT_PED_WEAPON: usize = 0x04a8_eca0;
     pub const HAS_PED_GOT_WEAPON: usize = 0x04a8_81d0;
@@ -85,14 +85,14 @@ mod nat {
     pub const GET_GAMEPLAY_CAM_COORD: usize = 0x03cd_1e40;
     pub const GET_GAMEPLAY_CAM_ROT: usize = 0x03cd_1fc0;
 
-    // Estados de tela / cutscene
+    // Screen / cutscene state
     pub const IS_SCREEN_FADED_OUT: usize = 0x03cd_4910;
     pub const IS_SCREEN_FADING_OUT: usize = 0x03cd_49b0;
     pub const GET_IS_LOADING_SCREEN_ACTIVE: usize = 0x03cc_e040;
     pub const IS_PLAYER_SWITCH_IN_PROGRESS: usize = 0x0445_fe00;
     pub const IS_CUTSCENE_ACTIVE: usize = 0x0450_2bd0;
 
-    // Clima & Relogio exatos + Projecao 3D->2D (Nametag na cabeca do amigo)
+    // Exact weather and clock + 3D to 2D projection (Nametag over the friend head)
     pub const GET_CLOCK_HOURS: usize = 0x03cd_0e10;
     pub const GET_CLOCK_MINUTES: usize = 0x03cd_0e60;
     pub const GET_CLOCK_SECONDS: usize = 0x03cd_0f00;
@@ -102,7 +102,7 @@ mod nat {
     pub const GET_ENTITY_COORDS: usize = 0x03c0_9d00;
     pub const GET_SCREEN_COORD_FROM_WORLD_COORD: usize = 0x03c0_c570;
 
-    // Tasks reais de movimento e acoes
+    // Real movement and action tasks
     pub const TASK_GO_TO_COORD_ANY_MEANS: usize = 0x044c_5ef0;
     pub const TASK_STAND_STILL: usize = 0x044c_84e0;
     pub const TASK_JUMP: usize = 0x044c_6ef0;
@@ -168,7 +168,7 @@ struct Cells([u64; 16]);
 
 type NativeHandler = unsafe extern "C" fn(*mut NativeCtx);
 
-/// Hora (h, m, s) e clima exatos (`GET_CURR_WEATHER_STATE`: tipo 1, tipo 2 e mistura `0..1`).
+/// Exact time (h, m, s) and weather (`GET_CURR_WEATHER_STATE`: type 1, type 2 and `0..1` blend).
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct WorldEnv {
     pub clock: [u8; 3],
@@ -176,7 +176,7 @@ pub struct WorldEnv {
     pub mix: f32,
 }
 
-/// Plaquinha 3D projetada na tela em cima da cabeca de cada parceiro.
+/// 3D nametag projected on screen above each partner head.
 #[derive(Debug, Clone)]
 pub struct ProjectedNametag {
     pub x_norm: f32,
@@ -200,7 +200,7 @@ pub struct LocalScriptStatus {
     pub falling: bool,
     pub ragdoll: bool,
     pub shooting: bool,
-    /// Conta os quadros de script com disparo (a sessao nao perde tiro de 1 quadro).
+    /// Counts script frames with a shot (the session never loses a single-frame shot).
     pub shot_seq: u32,
     pub dead: bool,
     pub weapon: u32,
@@ -212,27 +212,27 @@ pub struct LocalScriptStatus {
     pub env: Option<WorldEnv>,
 }
 
-/// Comandos desejados pela sessao Co-op para um puppet especifico (`ped_ptr`).
+/// Orders requested by the Co-op session for a specific puppet (`ped_ptr`).
 #[derive(Debug, Clone, Default)]
 pub struct PuppetOrder {
     pub handle: [u64; 2],
-    /// Se `true`, o puppet esta sentado num carro (nao emite tasks a pe que o expulsariam!).
+    /// If `true`, the puppet is seated in a car (do not emit on-foot tasks that would eject it!).
     pub in_vehicle: bool,
-    /// Andar ate `(world_pos, speed 1.0=andar / 2.0=trotar / 3.0=correr)`. `None` = parar em pe.
+    /// Walk to `(world_pos, speed 1.0=walk / 2.0=trot / 3.0=run)`. `None` = stand still.
     pub walk: Option<([f32; 3], f32)>,
-    /// Mirar enquanto anda: `Some((walk_to, aim_at))`.
+    /// Aim while walking: `Some((walk_to, aim_at))`.
     pub aim: Option<([f32; 3], [f32; 3])>,
-    /// Agachado.
+    /// Crouched.
     pub crouch: bool,
-    /// Em cobertura neste ponto (posicao do parceiro).
+    /// In cover at this point (partner position).
     pub cover_at: Option<[f32; 3]>,
-    /// Contador monotonico de pulos (incrementar para disparar `TASK_JUMP`).
+    /// Monotonic jump counter (increment it to trigger `TASK_JUMP`).
     pub jump_seq: u32,
-    /// Arma na mao (0 = desarmado).
+    /// Weapon in hand (0 = unarmed).
     pub weapon: u32,
-    /// Texto da plaquinha 3D em cima da cabeca (ex.: `"Lucia • 12m"`).
+    /// 3D nametag text above the head (e.g. `"Lucia • 12m"`).
     pub nametag: Option<String>,
-    /// Parceiro caido aguardando Revive (destaca nametag em vermelho/dourado).
+    /// Downed partner waiting for revive (highlights the nametag in red/gold).
     pub downed: bool,
 }
 
@@ -313,8 +313,8 @@ static WORLD_TARGET: Mutex<Option<WorldEnv>> = Mutex::new(None);
 static WORLD_NEXT_FRAME: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 static SHOT_SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static NAMETAGS: Mutex<Vec<ProjectedNametag>> = Mutex::new(Vec::new());
-/// Dano pedido pela rede (tiro/explosao do parceiro): aplicado pela native na script thread,
-/// com o evento de dano do jogo (morte e reacao da IA normais, sem zerar a vida na memoria).
+/// Damage requested by the network (partner shot / explosion): applied by the native on the script thread,
+/// through the game damage event (normal death and AI reaction, without zeroing health in memory).
 static DAMAGE_QUEUE: Mutex<Vec<([u64; 2], i32)>> = Mutex::new(Vec::new());
 
 thread_local! {
@@ -329,17 +329,17 @@ pub fn local_status() -> LocalScriptStatus {
     *LOCAL_STATUS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Define o relogio + clima exato do Host que o Cliente deve seguir (ou `None` no Host/Solo).
+/// Sets the exact Host clock and weather the Client should follow (or `None` on Host/Solo).
 pub fn set_world_env_target(env: Option<WorldEnv>) {
     *WORLD_TARGET.lock().unwrap_or_else(|e| e.into_inner()) = env;
 }
 
-/// Retorna todas as plaquinhas 3D visiveis na tela neste frame para o overlay desenhar.
+/// Returns every 3D nametag visible on screen this frame so the overlay can draw them.
 pub fn projected_nametags() -> Vec<ProjectedNametag> {
     NAMETAGS.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// Atualiza (ou registra) as ordens de animacao/acao para um puppet (`ped_ptr`).
+/// Updates (or registers) the animation/action orders for a puppet (`ped_ptr`).
 pub fn upsert_puppet_order(ped_ptr: usize, order: PuppetOrder) {
     if ped_ptr == 0 || order.handle == [0, 0] {
         return;
@@ -367,7 +367,7 @@ pub fn upsert_puppet_order(ped_ptr: usize, order: PuppetOrder) {
     }
 }
 
-/// Agenda dano real num ped (`APPLY_DAMAGE_TO_PED`) para o proximo quadro de script.
+/// Schedules real damage on a ped (`APPLY_DAMAGE_TO_PED`) for the next script frame.
 pub fn queue_ped_damage(handle: [u64; 2], damage: i32) -> bool {
     if handle == [0, 0] || damage <= 0 || !is_active() {
         return false;
@@ -380,7 +380,7 @@ pub fn queue_ped_damage(handle: [u64; 2], damage: i32) -> bool {
     true
 }
 
-/// Remove um puppet do gerenciamento da script thread (quando destruido ou desconectado).
+/// Removes a puppet from script thread management (when destroyed or disconnected).
 pub fn remove_puppet(ped_ptr: usize) {
     let mut guard = PUPPETS.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(map) = guard.as_mut() {
@@ -388,13 +388,13 @@ pub fn remove_puppet(ped_ptr: usize) {
     }
 }
 
-/// Instala o hook em `PLAYER_PED_ID_HANDLER` (1.0.2.1). Retorna `true` se instalado.
+/// Installs the hook at `PLAYER_PED_ID_HANDLER` (1.0.2.1). Returns `true` if installed.
 pub fn install(game_base: usize) -> bool {
     if game_base == 0 || HOOK_SITE.load(Ordering::Acquire) != 0 {
         return HOOK_SITE.load(Ordering::Acquire) != 0;
     }
     let entry = game_base + PLAYER_PED_ID_HANDLER;
-    // SAFETY: confere os 7 bytes do prologo exato da build 1.0.2.1 antes de tocar em memoria.
+    // SAFETY: checks the exact 7 prologue bytes of build 1.0.2.1 before touching memory.
     let matches = unsafe {
         let slice = std::slice::from_raw_parts(entry as *const u8, PLAYER_PED_ID_PROLOGUE.len());
         slice == PLAYER_PED_ID_PROLOGUE
@@ -416,7 +416,7 @@ pub fn install(game_base: usize) -> bool {
         return false;
     };
 
-    // SAFETY: escreve thunk na pagina recem-alocada e marca RX; depois aplica jmp rel32 + 2 nops.
+    // SAFETY: writes the thunk into the freshly allocated page and marks it RX; then applies jmp rel32 + 2 nops.
     unsafe {
         std::ptr::copy_nonoverlapping(code.as_ptr(), thunk_addr as *mut u8, code.len());
         let mut old = 0u32;
@@ -452,12 +452,12 @@ pub fn install(game_base: usize) -> bool {
     true
 }
 
-/// Restaura os 7 bytes originais de `PLAYER_PED_ID_HANDLER` antes de descarregar `coop_core.dll`.
+/// Restores the 7 original bytes of `PLAYER_PED_ID_HANDLER` before unloading `coop_core.dll`.
 pub fn uninstall() {
     ACTIVE.store(false, Ordering::Release);
     let entry = HOOK_SITE.swap(0, Ordering::AcqRel);
     if entry != 0 {
-        // SAFETY: restaura exatamente o prologo original verificado.
+        // SAFETY: restores exactly the verified original prologue.
         unsafe {
             let mut old = 0u32;
             if VirtualProtect(
@@ -486,7 +486,7 @@ pub fn uninstall() {
                 );
             }
         }
-        // Aguarda qualquer invocacao em curso sair com seguranca
+        // Waits for any call in flight to leave safely
         for _ in 0..50 {
             if !BUSY.load(Ordering::Acquire) {
                 break;
@@ -515,7 +515,7 @@ fn alloc_near(target: usize, size: usize) -> Option<usize> {
             if cand < 0x10000 {
                 continue;
             }
-            // SAFETY: tentativa de reserva de memoria proxima para jmp rel32.
+            // SAFETY: tries to reserve nearby memory for the jmp rel32.
             let p = unsafe {
                 VirtualAlloc(
                     cand as *mut c_void,
@@ -561,12 +561,12 @@ unsafe extern "C" fn on_player_ped_id(regs: *mut Regs) {
     if !ACTIVE.load(Ordering::Acquire) || REENTRANT.with(Cell::get) {
         return;
     }
-    // SAFETY: `regs` aponta para registradores salvos na pilha pelo thunk.
+    // SAFETY: `regs` points to registers saved on the stack by the thunk.
     let ctx = unsafe { (*regs).rcx };
     if ctx < 0x1_0000 || (ctx >> 47) != 0 || (ctx & 7) != 0 {
         return;
     }
-    // SAFETY: `argc` negativo significa query interna de ID, nao frame de script.
+    // SAFETY: a negative `argc` means an internal ID query, not a script frame.
     if unsafe { ((ctx + 0x10) as *const i32).read_unaligned() } < 0 {
         return;
     }
@@ -579,7 +579,7 @@ unsafe extern "C" fn on_player_ped_id(regs: *mut Regs) {
     REENTRANT.with(|r| r.set(true));
     let base = BASE.load(Ordering::Acquire);
     let _ = std::panic::catch_unwind(|| {
-        // SAFETY: estamos dentro de uma thread de script ativa do jogo.
+        // SAFETY: we are inside an active game script thread.
         unsafe { step_script_frame(base) };
     });
     REENTRANT.with(|r| r.set(false));
@@ -640,7 +640,7 @@ unsafe fn call_native(base: usize, rva: usize, args: &[u64]) -> [u64; 4] {
         argc: n as i32,
         retc: 1,
     };
-    // SAFETY: `rva` e um handler de native verificado da 1.0.2.1 na thread de script.
+    // SAFETY: `rva` is a verified 1.0.2.1 native handler on the script thread.
     unsafe {
         let h: NativeHandler = std::mem::transmute(base + rva);
         h(&raw mut ctx);
@@ -649,12 +649,12 @@ unsafe fn call_native(base: usize, rva: usize, args: &[u64]) -> [u64; 4] {
 }
 
 unsafe fn native_bool(base: usize, rva: usize, args: &[u64]) -> bool {
-    // SAFETY: encaminha para `call_native`.
+    // SAFETY: forwards to `call_native`.
     unsafe { call_native(base, rva, args)[0] as u8 != 0 }
 }
 
 unsafe fn call_int(base: usize, rva: usize) -> i64 {
-    // SAFETY: handler sem argumentos.
+    // SAFETY: handler with no arguments.
     unsafe { i64::from(call_native(base, rva, &[])[0] as i32) }
 }
 
@@ -704,7 +704,7 @@ unsafe fn step_script_frame(base: usize) {
     if base == 0 {
         return;
     }
-    // SAFETY: natives de frame/thread dentro da thread de script ativa.
+    // SAFETY: frame/thread natives inside the active script thread.
     let frame = unsafe { call_int(base, GET_FRAME_COUNT_HANDLER) };
     let Ok(mut el) = ELECTION.try_lock() else {
         return;
@@ -712,7 +712,7 @@ unsafe fn step_script_frame(base: usize) {
     if frame == el.last_frame {
         return;
     }
-    // SAFETY: native `GET_ID_OF_THIS_THREAD`.
+    // SAFETY: `GET_ID_OF_THIS_THREAD` native.
     let thread = unsafe { call_int(base, THIS_THREAD_HANDLER) };
     if thread <= 0 || !elect_thread(&mut el, frame, thread) {
         return;
@@ -720,8 +720,8 @@ unsafe fn step_script_frame(base: usize) {
     el.last_frame = frame;
     drop(el);
 
-    // 1. Ler todos os estados reais do jogador local (arma, mira, agachar, pular, correr, tiro)
-    // SAFETY: thread de script eleita, natives verificadas da 1.0.2.1.
+    // 1. Read every real state of the local player (weapon, aim, crouch, jump, run, shot)
+    // SAFETY: elected script thread, verified 1.0.2.1 natives.
     unsafe {
         crate::crash_log::crumb_script("script: estado local");
         let me = call_native(base, PLAYER_PED_ID_HANDLER, &[]);
@@ -746,8 +746,8 @@ unsafe fn step_script_frame(base: usize) {
             }
             st.shot_seq = SHOT_SEQ.load(Ordering::Relaxed);
             st.dead = native_bool(base, nat::IS_ENTITY_DEAD, &g);
-            // O agachar do jogador nao e `TASK_DUCK` (`IS_PED_DUCKING` so ve a tarefa): mede a
-            // altura da cabeca sobre a raiz do ped contra a referencia em pe.
+            // Player crouch is not `TASK_DUCK` (`IS_PED_DUCKING` only sees the task): it measures the
+            // head height above the ped root against the standing reference.
             let free = !(st.jumping
                 || st.falling
                 || st.ragdoll
@@ -807,7 +807,7 @@ unsafe fn step_script_frame(base: usize) {
             || native_bool(base, nat::IS_PLAYER_SWITCH_IN_PROGRESS, &[]);
         st.in_cutscene = native_bool(base, nat::IS_CUTSCENE_ACTIVE, &[]);
 
-        // Leitura exata de relogio (h:m:s) e clima (tipo 1 + tipo 2 + mistura)
+        // Exact clock read (h:m:s) and weather (type 1 + type 2 + blend)
         let h = call_native(base, nat::GET_CLOCK_HOURS, &[])[0] as i32;
         let m = call_native(base, nat::GET_CLOCK_MINUTES, &[])[0] as i32;
         let sec = call_native(base, nat::GET_CLOCK_SECONDS, &[])[0] as i32;
@@ -836,8 +836,8 @@ unsafe fn step_script_frame(base: usize) {
             });
         }
 
-        crate::crash_log::crumb_script("script: clima/hora");
-        // Sincronia nativa de clima/hora no Cliente (no max 1x/segundo e nunca em cutscene!)
+        crate::crash_log::crumb_script("script: weather/time");
+        // Native weather/time sync on the Client (at most once per second and never in a cutscene!)
         if !st.screen_busy && !st.in_cutscene && frame >= WORLD_NEXT_FRAME.load(Ordering::Relaxed) {
             WORLD_NEXT_FRAME.store(frame + 60, Ordering::Relaxed);
             if let Some(target) = WORLD_TARGET.try_lock().ok().and_then(|t| *t)
@@ -876,7 +876,7 @@ unsafe fn step_script_frame(base: usize) {
             *dst = st;
         }
 
-        // 2. Aplicar tasks reais em cada puppet registrado (amigos online) e projetar Nametags 3D
+        // 2. Apply real tasks to every registered puppet (online friends) and project 3D Nametags
         let Ok(mut guard) = PUPPETS.try_lock() else {
             return;
         };
@@ -893,7 +893,7 @@ unsafe fn step_script_frame(base: usize) {
                 continue;
             }
 
-            // Projeta Nametag 3D em cima da cabeca do amigo (exceto durante cutscenes/loading)
+            // Projects the 3D Nametag above the friend head (except during cutscenes/loading)
             if !st.screen_busy
                 && !st.in_cutscene
                 && let Some(label) = &rt.order.nametag
@@ -962,7 +962,7 @@ unsafe fn step_script_frame(base: usize) {
                 call_native(base, nat::SET_ENTITY_DYNAMIC, &[pg[0], pg[1], 1]);
             }
 
-            // Se o amigo esta sentado dentro de um carro, NUNCA emitir tasks a pe (evita ejetar do banco!)
+            // If the friend is seated inside a car, NEVER emit on-foot tasks (avoids ejecting it from the seat!)
             if rt.order.in_vehicle {
                 rt.walk_sent = None;
                 rt.aim_sent = None;
@@ -988,15 +988,15 @@ unsafe fn step_script_frame(base: usize) {
                 }
             }
 
-            crate::crash_log::crumb_script("script: puppet arma");
-            // Arma real na mao (verifica/equipa/procura colecao)
+            crate::crash_log::crumb_script("script: puppet weapon");
+            // Real weapon in hand (checks/equips/searches the collection)
             if frame >= rt.weapon_at {
                 rt.weapon_at = frame + 12;
                 step_puppet_weapon(base, rt, pg, frame);
             }
 
             crate::crash_log::crumb_script("script: puppet pulo");
-            // Pular (`TASK_JUMP`)
+            // Jump (`TASK_JUMP`)
             if rt.order.jump_seq != rt.last_jump_seq {
                 rt.last_jump_seq = rt.order.jump_seq;
                 call_native(base, nat::TASK_JUMP, &[pg[0], pg[1], 0]);
@@ -1004,7 +1004,7 @@ unsafe fn step_script_frame(base: usize) {
             }
 
             crate::crash_log::crumb_script("script: puppet cobertura");
-            // Cobertura (`TASK_PUT_PED_DIRECTLY_INTO_COVER` no ponto do parceiro)
+            // Cover (`TASK_PUT_PED_DIRECTLY_INTO_COVER` at the partner position)
             if let Some(cp) = rt.order.cover_at {
                 if !rt.cover_prev
                     || (frame >= rt.cover_check_at && !native_bool(base, nat::IS_PED_IN_COVER, &pg))
@@ -1043,7 +1043,7 @@ unsafe fn step_script_frame(base: usize) {
             }
 
             crate::crash_log::crumb_script("script: puppet agachar");
-            // Agachar parado (`TASK_DUCK`) vs Levantar; agachado andando segue o passo.
+            // Standing crouch (`TASK_DUCK`) versus stand up; a crouched walk keeps the step setup.
             let want_crouch = rt.order.crouch && rt.order.aim.is_none() && rt.order.walk.is_none();
             if want_crouch {
                 if !rt.crouch_prev || frame >= rt.duck_at {
@@ -1056,14 +1056,14 @@ unsafe fn step_script_frame(base: usize) {
                 }
                 rt.walk_sent = None;
             } else if rt.crouch_prev {
-                // Levantou: encerra TASK_DUCK suavemente
+                // Stood up: ends TASK_DUCK gently
                 call_native(base, nat::TASK_STAND_STILL, &[pg[0], pg[1], 100]);
                 rt.walk_sent = None;
             }
             rt.crouch_prev = want_crouch;
 
             crate::crash_log::crumb_script("script: puppet mira");
-            // Mirar andando (`TASK_GO_TO_COORD_WHILE_AIMING_AT_COORD`)
+            // Aim while walking (`TASK_GO_TO_COORD_WHILE_AIMING_AT_COORD`)
             if let Some((go, at)) = rt.order.aim {
                 let moved = rt
                     .aim_sent
@@ -1099,7 +1099,7 @@ unsafe fn step_script_frame(base: usize) {
             }
 
             crate::crash_log::crumb_script("script: puppet andar");
-            // Andar / Trotar / Correr (`TASK_GO_TO_COORD_ANY_MEANS`) ou Parar (`TASK_STAND_STILL`)
+            // Walk / Trot / Run (`TASK_GO_TO_COORD_ANY_MEANS`) or Stop (`TASK_STAND_STILL`)
             if !want_crouch {
                 match rt.order.walk {
                     Some((t, spd)) if frame >= rt.walk_at => {
@@ -1145,14 +1145,14 @@ unsafe fn step_script_frame(base: usize) {
 }
 
 thread_local! {
-    /// Osso da cabeca que respondeu (0 = ainda nao achado) e altura de referencia em pe.
+    /// Head bone that answered (0 = not found yet) and the standing reference height.
     static HEAD_BONE: Cell<u64> = const { Cell::new(0) };
     static HEAD_REF: Cell<f32> = const { Cell::new(0.0) };
 }
 
-/// `true` se a cabeca esta bem abaixo da altura em pe (agachado / furtivo).
+/// `true` if the head sits well below the standing height (crouched / sneaking).
 unsafe fn head_lowered(base: usize, g: [u64; 2]) -> bool {
-    // SAFETY: script thread; `GET_PED_BONE_COORDS(ped, osso, offset)` e `GET_ENTITY_COORDS`.
+    // SAFETY: script thread; `GET_PED_BONE_COORDS(ped, bone, offset)` and `GET_ENTITY_COORDS`.
     unsafe {
         let root = cells_vec3(&call_native(base, nat::GET_ENTITY_COORDS, &[g[0], g[1], 1]));
         let bone_dz = |id: u64| {
@@ -1167,7 +1167,7 @@ unsafe fn head_lowered(base: usize, g: [u64; 2]) -> bool {
         };
         let mut bone = HEAD_BONE.with(Cell::get);
         if bone == 0 {
-            // SKEL_Head do RAGE (GTA V / RDR2).
+            // RAGE SKEL_Head (GTA V / RDR2).
             bone = [31086u64, 21030]
                 .into_iter()
                 .find(|&id| bone_dz(id).is_some())
@@ -1184,7 +1184,7 @@ unsafe fn head_lowered(base: usize, g: [u64; 2]) -> bool {
         if r == 0.0 || dz > r {
             r = dz;
         } else if dz > r - 0.12 {
-            // Em pe: acompanha devagar (troca de roupa/personagem muda a altura).
+            // Standing: tracks slowly (a clothing/character change alters the height).
             r = r * 0.995 + dz * 0.005;
         }
         HEAD_REF.with(|c| c.set(r));
@@ -1193,7 +1193,7 @@ unsafe fn head_lowered(base: usize, g: [u64; 2]) -> bool {
 }
 
 unsafe fn step_puppet_weapon(base: usize, rt: &mut PuppetRuntime, pg: [u64; 2], frame: i64) {
-    // SAFETY: chamado na script thread com entidade ja validada por `DOES_ENTITY_EXIST`.
+    // SAFETY: called on the script thread with the entity already validated by `DOES_ENTITY_EXIST`.
     unsafe {
         if rt.unarmed == 0 {
             rt.unarmed = call_native(base, nat::GET_DEFAULT_UNARMED_WEAPON_HASH, &pg)[0] as u32;

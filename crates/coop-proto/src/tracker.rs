@@ -1,8 +1,8 @@
-//! Matching estavel de NPCs e veiculos do Host sem IDs de rede globais.
+//! Stable NPC and vehicle matching for the Host without global network IDs.
 //!
-//! Executa apenas em pacotes novos (`fresh_packet`), casando cada entidade por
-//! `(kind, model)` dentro de `MATCH_RANGE` (14 m) e removendo apos `MISSES` (3)
-//! pacotes consecutivos ausentes.
+//! Runs only on new packets (`fresh_packet`), matching each entity by
+//! `(kind, model)` inside `MATCH_RANGE` (14 m) and removing it after `MISSES` (3)
+//! consecutive absent packets.
 
 use crate::EntitySnap;
 

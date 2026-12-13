@@ -1,5 +1,5 @@
 param(
-    [string]$OutZip = "D:\Games\gta6-coop-mod\GTA6-Coop-Mod-v1.0.0-Pronto.zip"
+    [string]$OutZip = "D:\Games\gta6-coop-mod\GTA6-Coop-Mod-v1.0.0-Ready.zip"
 )
 $ErrorActionPreference = 'Stop'
 $Root = (Resolve-Path "$PSScriptRoot\..").Path
@@ -15,7 +15,7 @@ Copy-Item "$Root\1-HOSPEDAR-MEU-MUNDO.cmd" "$Stage\" -Force
 Copy-Item "$Root\2-ENTRAR-NO-MUNDO-DO-HOST.cmd" "$Stage\" -Force
 Copy-Item "$Root\README.md" "$Stage\" -Force
 
-# Ajusta 0-INSTALAR-NO-LARP.cmd do pacote para usar -SkipBuild (amigo nao precisa de Rust!)
+# Patch the packaged 0-INSTALAR-NO-LARP.cmd to use -SkipBuild (your friend does not need Rust!)
 @"
 @echo off
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\Instalar-Coop.ps1" -SkipBuild

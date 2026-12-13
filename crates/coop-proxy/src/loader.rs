@@ -1,8 +1,8 @@
-//! Thread de bootstrap e Hot-Reload de `coopStuff\coop_core.dll`.
+//! Bootstrap and hot reload thread for `coopStuff\coop_core.dll`.
 //!
-//! - Copia `coop_core.dll` para `.coop_core_live_<gen>.dll` antes do `LoadLibraryW`
-//!   para nunca travar o arquivo original no disco (permite recompilar com o jogo aberto).
-//! - Pressionar `F6` recarrega `coop_core.dll` ao vivo sem fechar o GTA VI.
+//! - Copies `coop_core.dll` to `.coop_core_live_<gen>.dll` before `LoadLibraryW`
+//!   so the original file on disk is never locked (allows rebuilding with the game open).
+//! - Pressing `F6` reloads `coop_core.dll` live without closing GTA VI.
 
 use crate::game_hook::{self, CoreTickFn};
 use std::ffi::c_void;
@@ -37,7 +37,7 @@ fn to_wide(s: &str) -> Vec<u16> {
 
 fn module_dir(hinst: usize) -> PathBuf {
     let mut buf = [0u16; 1024];
-    // SAFETY: hinst e o HMODULE entregue em DllMain.
+    // SAFETY: hinst is the HMODULE handed over in DllMain.
     let len = unsafe { GetModuleFileNameW(hinst as *mut c_void, buf.as_mut_ptr(), buf.len() as u32) } as usize;
     if len > 0 && len < buf.len() {
         let p = PathBuf::from(String::from_utf16_lossy(&buf[..len]));
@@ -69,19 +69,19 @@ impl LoadedCore {
     fn load(stuff_dir: &Path, game_base: usize, rev: u32) -> Result<Self, String> {
         let src = stuff_dir.join("coop_core.dll");
         if !src.is_file() {
-            return Err(format!("nao encontrado: {}", src.display()));
+            return Err(format!("not found: {}", src.display()));
         }
         let live_copy = stuff_dir.join(format!(".coop_core_live_{rev}.dll"));
-        fs::copy(&src, &live_copy).map_err(|e| format!("falha ao copiar core: {e}"))?;
+        fs::copy(&src, &live_copy).map_err(|e| format!("failed to copy core: {e}"))?;
 
         let wide = to_wide(&live_copy.to_string_lossy());
-        // SAFETY: caminho UTF-16 nul-terminado para DLL recem copiada.
+        // SAFETY: nul-terminated UTF-16 path to the freshly copied DLL.
         let hmod = unsafe { LoadLibraryW(wide.as_ptr()) };
         if hmod.is_null() {
-            return Err(format!("LoadLibraryW falhou em {}", live_copy.display()));
+            return Err(format!("LoadLibraryW failed on {}", live_copy.display()));
         }
 
-        // SAFETY: hmod valido; resolve os 3 exports C-ABI do coop_core.dll.
+        // SAFETY: valid hmod; resolves the 3 C-ABI exports of coop_core.dll.
         let (init_ptr, tick_ptr, shut_ptr) = unsafe {
             (
                 GetProcAddress(hmod, c"coop_core_init".as_ptr().cast()),
@@ -90,12 +90,12 @@ impl LoadedCore {
             )
         };
         if init_ptr.is_null() || tick_ptr.is_null() {
-            // SAFETY: libera modulo invalido.
+            // SAFETY: releases the invalid module.
             unsafe { FreeLibrary(hmod); }
-            return Err("coop_core.dll nao exporta coop_core_init/coop_core_tick".to_string());
+            return Err("coop_core.dll does not export coop_core_init/coop_core_tick".to_string());
         }
 
-        // SAFETY: assinaturas C-ABI correspondentes aos exports de `crates/coop-core`.
+        // SAFETY: C-ABI signatures matching the exports of `crates/coop-core`.
         let init_fn: CoreInitFn = unsafe { std::mem::transmute::<*const c_void, CoreInitFn>(init_ptr) };
         let tick_fn: CoreTickFn = unsafe { std::mem::transmute::<*const c_void, CoreTickFn>(tick_ptr) };
         let shutdown_fn: Option<CoreShutdownFn> = if shut_ptr.is_null() {
@@ -107,9 +107,9 @@ impl LoadedCore {
         let dir_str = stuff_dir.to_string_lossy();
         let rc = init_fn(game_base, dir_str.as_ptr(), dir_str.len());
         if rc != 0 {
-            // SAFETY: encerra modulo cujo init retornou erro.
+            // SAFETY: shuts down the module whose init returned an error.
             unsafe { FreeLibrary(hmod); }
-            return Err(format!("coop_core_init retornou erro {rc}"));
+            return Err(format!("coop_core_init returned error {rc}"));
         }
 
         game_hook::set_core_tick_callback(Some(tick_fn));
@@ -122,12 +122,12 @@ impl LoadedCore {
 
     fn unload(self) {
         game_hook::set_core_tick_callback(None);
-        // Pequena pausa para garantir que a main thread saiu de coop_core_tick.
+        // Brief pause to make sure the main thread left coop_core_tick.
         std::thread::sleep(Duration::from_millis(60));
         if let Some(s) = self.shutdown {
             s();
         }
-        // SAFETY: nenhuma thread usa mais codigo da DLL apos limpar callback + 60 ms.
+        // SAFETY: no thread uses DLL code any more after clearing the callback + 60 ms.
         unsafe {
             FreeLibrary(self.hmod);
         }
@@ -163,7 +163,7 @@ fn run_loader(hinst: usize) {
     let base_dir = module_dir(hinst);
     let stuff_dir = base_dir.join("coopStuff");
     cleanup_stale_copies(&stuff_dir);
-    log_line(&stuff_dir, "GTA6 Co-op dxgi.dll proxy iniciado; aguardando game_scarlett_master.exe 1.0.2.1...");
+    log_line(&stuff_dir, "GTA6 Co-op dxgi.dll proxy started; waiting for game_scarlett_master.exe 1.0.2.1...");
 
     let mut game_base = None;
     for _ in 0..600 {
@@ -178,7 +178,7 @@ fn run_loader(hinst: usize) {
     }
 
     let Some(game_base) = game_base else {
-        log_line(&stuff_dir, "Timeout aguardando game_scarlett_master.exe na memoria.");
+        log_line(&stuff_dir, "Timeout waiting for game_scarlett_master.exe in memory.");
         return;
     };
     log_line(&stuff_dir, &format!("game_base detectado em {game_base:#x}"));
@@ -186,7 +186,7 @@ fn run_loader(hinst: usize) {
     match game_hook::install_main_tick_hook(game_base) {
         Ok(prev) => log_line(&stuff_dir, &format!("hook main_tick instalado (prev={prev:#x})")),
         Err(e) => {
-            log_line(&stuff_dir, &format!("ERRO ao instalar hook main_tick: {e}"));
+            log_line(&stuff_dir, &format!("ERROR installing main_tick hook: {e}"));
             return;
         }
     }
@@ -194,7 +194,7 @@ fn run_loader(hinst: usize) {
     let mut rev = 1u32;
     let mut active = match LoadedCore::load(&stuff_dir, game_base, rev) {
         Ok(c) => {
-            log_line(&stuff_dir, "coop_core.dll carregado com sucesso (Insert = Hot-Reload).");
+            log_line(&stuff_dir, "coop_core.dll loaded successfully (Insert = Hot-Reload).");
             Some(c)
         }
         Err(e) => {
@@ -208,16 +208,16 @@ fn run_loader(hinst: usize) {
     let mut ins_was_down = false;
     while !STOP.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(200));
-        // SAFETY: leitura de estado de tecla Win32.
+        // SAFETY: Win32 key state read.
         let down = unsafe { (GetAsyncKeyState(VK_INSERT) as u16 & 0x8000) != 0 };
         let cur_mtime = fs::metadata(&core_src).and_then(|m| m.modified()).ok();
         let file_changed = cur_mtime.is_some() && cur_mtime != last_mtime;
         if (down && !ins_was_down) || file_changed {
             last_mtime = cur_mtime;
             if file_changed {
-                // Pequena espera para garantir fim de copia no disco
+                // Brief wait to make sure the copy to disk finished
                 std::thread::sleep(Duration::from_millis(150));
-                log_line(&stuff_dir, "coop_core.dll atualizado no disco: executando Auto-Reload...");
+                log_line(&stuff_dir, "coop_core.dll updated on disk: running Auto-Reload...");
             } else {
                 log_line(&stuff_dir, "Insert pressionado: executando Hot-Reload de coop_core.dll...");
             }
@@ -227,10 +227,10 @@ fn run_loader(hinst: usize) {
             rev = rev.wrapping_add(1);
             match LoadedCore::load(&stuff_dir, game_base, rev) {
                 Ok(c) => {
-                    log_line(&stuff_dir, &format!("Hot-Reload rev={rev} concluido!"));
+                    log_line(&stuff_dir, &format!("Hot-Reload rev={rev} done!"));
                     active = Some(c);
                 }
-                Err(e) => log_line(&stuff_dir, &format!("Falha no Hot-Reload: {e}")),
+                Err(e) => log_line(&stuff_dir, &format!("Hot-Reload failed: {e}")),
             }
         }
         ins_was_down = down;

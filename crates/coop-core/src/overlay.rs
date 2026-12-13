@@ -1,11 +1,11 @@
-//! Menu Visual In-Game (`F5`) + Pilula HUD permanente + Banners de Alerta
-//! usando uma janela Win32 Layered transparente (`WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST`).
+//! In-Game Visual Menu (`F5`) + permanent HUD pill + Alert Banners
+//! using a transparent Win32 Layered window (`WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST`).
 //!
-//! Vantagens decisivas:
-//! - ZERO hook em IDXGISwapChain / D3D12CommandQueue -> 100% compativel com Streamline DLSS FG,
-//!   Reflex, FSR 3, OptiScaler, ReShade e Menyoo-DX12!
-//! - Custo ~0.00 ms no pipeline de GPU do GTA VI.
-//! - Navegacao limpa: F5 abre/fecha | Setas Cima/Baixo/Esq/Dir | Enter confirma | Backspace fecha.
+//! Decisive advantages:
+//! - ZERO hook on IDXGISwapChain / D3D12CommandQueue -> 100% compatible with Streamline DLSS FG,
+//!   Reflex, FSR 3, OptiScaler, ReShade and Menyoo-DX12!
+//! - ~0.00 ms cost in the GTA VI GPU pipeline.
+//! - Clean navigation: F5 opens/closes | Up/Down/Left/Right arrows | Enter confirms | Backspace closes.
 
 use crate::input::{
     GamepadTracker, XINPUT_GAMEPAD_A, XINPUT_GAMEPAD_B, XINPUT_GAMEPAD_LEFT_SHOULDER,
@@ -255,7 +255,7 @@ struct MenuItem {
     action: UiAction,
 }
 
-const TABS: [&str; 4] = ["Salas", "Dupla", "Mundo", "Assaltos"];
+const TABS: [&str; 4] = ["Rooms", "Duo", "World", "Heists"];
 
 fn build_tab_items(tab: usize, s: &HudSnapshot) -> Vec<MenuItem> {
     let on_off = |b: bool| {
@@ -269,49 +269,49 @@ fn build_tab_items(tab: usize, s: &HudSnapshot) -> Vec<MenuItem> {
         0 => {
             let mut v = vec![
                 MenuItem {
-                    label: "Criar Sala (Ser Host + Publicar)".into(),
-                    value: "[Criar]".into(),
+                    label: "Create Room (Become Host + Publish)".into(),
+                    value: "[Create]".into(),
                     action: UiAction::CreateHostRoom,
                 },
                 MenuItem {
-                    label: format!("Entrar na Sala '{}' (Transicao Ceu)", s.room_code),
-                    value: "[Entrar]".into(),
+                    label: format!("Join Room '{}' (Sky Transition)", s.room_code),
+                    value: "[Join]".into(),
                     action: UiAction::JoinConfiguredRoom,
                 },
                 MenuItem {
-                    label: "Atualizar Lista de Salas Online".into(),
-                    value: format!("{} salas", s.public_rooms.len()),
+                    label: "Refresh Online Room List".into(),
+                    value: format!("{} rooms", s.public_rooms.len()),
                     action: UiAction::RefreshRooms,
                 },
             ];
             for r in s.public_rooms.iter().take(4) {
                 v.push(MenuItem {
-                    label: format!("Entrar: {}", r.label),
+                    label: format!("Join: {}", r.label),
                     value: r.badge.clone(),
                     action: UiAction::JoinPublicRoom(r.room_key),
                 });
             }
             v.push(MenuItem {
-                label: "Publicar Save do Host na VPS agora".into(),
-                value: "[Enviar]".into(),
+                label: "Publish Host Save to VPS now".into(),
+                value: "[Send]".into(),
                 action: UiAction::UploadHostSaveNow,
             });
             v.push(MenuItem {
-                label: "Sair da Sala / Voltar ao Solo".into(),
+                label: "Leave Room / Return to Solo".into(),
                 value: if s.active {
-                    "[Sair]".into()
+                    "[Leave]".into()
                 } else {
                     "SOLO".into()
                 },
                 action: UiAction::LeaveRoomSolo,
             });
             v.push(MenuItem {
-                label: "Mostrar Pilula HUD no topo".into(),
+                label: "Show HUD Pill at Top".into(),
                 value: on_off(s.show_hud),
                 action: UiAction::ToggleHud,
             });
             v.push(MenuItem {
-                label: "Mostrar Nametag 3D sobre o Amigo".into(),
+                label: "Show 3D Nametag Above Friend".into(),
                 value: on_off(s.show_nametags),
                 action: UiAction::ToggleNametags,
             });
@@ -319,17 +319,17 @@ fn build_tab_items(tab: usize, s: &HudSnapshot) -> Vec<MenuItem> {
         }
         1 => vec![
             MenuItem {
-                label: "Pedir Troca Jason <-> Lucia".into(),
+                label: "Request Jason <-> Lucia Swap".into(),
                 value: "Ctrl+F11".into(),
                 action: UiAction::RequestSwapProtag,
             },
             MenuItem {
-                label: "Aceitar Troca / Reanimar Parceiro".into(),
+                label: "Accept Swap / Revive Partner".into(),
                 value: "F11 / Y".into(),
                 action: UiAction::AcceptSwapOrRevive,
             },
             MenuItem {
-                label: "Entrar de Carona / Ir ate Amigo".into(),
+                label: "Ride Along / Go to Friend".into(),
                 value: "Y/F/F12".into(),
                 action: UiAction::BoardOrTpPartner,
             },
@@ -339,102 +339,102 @@ fn build_tab_items(tab: usize, s: &HudSnapshot) -> Vec<MenuItem> {
                 action: UiAction::ToggleRevive,
             },
             MenuItem {
-                label: "Trocar Meu Personagem Local".into(),
+                label: "Swap My Local Character".into(),
                 value: s.protag_name.clone(),
                 action: UiAction::LocalSwitchProtag,
             },
             MenuItem {
-                label: "Xingar / Insultar (NPC responde!)".into(),
+                label: "Curse / Insult (NPC responds!)".into(),
                 value: "PgUp".into(),
                 action: UiAction::Speak(coop_proto::speech_cat::INSULT),
             },
             MenuItem {
-                label: "Provocar / Tirar Onda (Voz real)".into(),
-                value: "[Falar]".into(),
+                label: "Taunt / Mock (real voice)".into(),
+                value: "[Speak]".into(),
                 action: UiAction::Speak(coop_proto::speech_cat::TAUNT),
             },
             MenuItem {
-                label: "Cumprimentar (NPC responde!)".into(),
+                label: "Greet (NPC responds!)".into(),
                 value: "PgDn".into(),
                 action: UiAction::Speak(coop_proto::speech_cat::GREET),
             },
             MenuItem {
-                label: "Comemorar em Dupla (Voz real)".into(),
-                value: "[Falar]".into(),
+                label: "Celebrate as a Duo (real voice)".into(),
+                value: "[Speak]".into(),
                 action: UiAction::Speak(coop_proto::speech_cat::CHEER),
             },
             MenuItem {
-                label: "Bolsa de Assalto nas Costas (Duffel)".into(),
+                label: "Heist Duffel Bag on Back".into(),
                 value: on_off(s.has_duffel),
                 action: UiAction::ToggleDuffelBag,
             },
             MenuItem {
-                label: "Jogar Bolsa de Dinheiro no Chao ($5.000)".into(),
-                value: "[Dropar]".into(),
+                label: "Drop Money Bag on Ground ($5,000)".into(),
+                value: "[Drop]".into(),
                 action: UiAction::DropCashBag,
             },
             MenuItem {
-                label: "Jogar Espolio de Joias/Ouro no Chao ($2.500)".into(),
-                value: "[Dropar]".into(),
+                label: "Drop Jewelry/Gold Loot on Ground ($2,500)".into(),
+                value: "[Drop]".into(),
                 action: UiAction::DropJewelryLoot,
             },
         ],
         2 => vec![
             MenuItem {
-                label: "Anti-Slow-Mo (Roda Armas/Foco 1.0x)".into(),
+                label: "Anti-Slow-Mo (Weapon Wheel/Focus 1.0x)".into(),
                 value: on_off(s.anti_slowmo),
                 action: UiAction::ToggleAntiSlowMo,
             },
             MenuItem {
-                label: "Slow-Motion Compartilhado".into(),
+                label: "Shared Slow-Motion".into(),
                 value: on_off(s.shared_slowmo),
                 action: UiAction::ToggleSharedSlowMo,
             },
             MenuItem {
-                label: "Sincronizar NPCs & Policia (24)".into(),
+                label: "Sync NPCs & Police (24)".into(),
                 value: on_off(s.sync_npcs),
                 action: UiAction::ToggleSyncNpcs,
             },
             MenuItem {
-                label: "Suprimir Populacao Local (Cliente)".into(),
+                label: "Suppress Local Population (Client)".into(),
                 value: on_off(s.suppress_pop),
                 action: UiAction::ToggleSuppressPop,
             },
             MenuItem {
-                label: "Limpar Estrelas da Dupla".into(),
+                label: "Clear Duo's Wanted Level".into(),
                 value: "0*".into(),
                 action: UiAction::SetWanted(0),
             },
             MenuItem {
-                label: "Forcar Perseguicao Policial".into(),
+                label: "Force Police Pursuit".into(),
                 value: "3*".into(),
                 action: UiAction::SetWanted(3),
             },
             MenuItem {
-                label: "Forcar Perseguicao SWAT".into(),
+                label: "Force SWAT Pursuit".into(),
                 value: "4*".into(),
                 action: UiAction::SetWanted(4),
             },
         ],
         _ => vec![
             MenuItem {
-                label: "Assalto Relampago (4 Guardas + 3*)".into(),
-                value: "[Iniciar]".into(),
+                label: "Lightning Heist (4 Guards + 3*)".into(),
+                value: "[Start]".into(),
                 action: UiAction::StartHeist(1),
             },
             MenuItem {
-                label: "Fuga Extrema SWAT (4* na Dupla)".into(),
-                value: "[Iniciar]".into(),
+                label: "Extreme SWAT Escape (4* on the Duo)".into(),
+                value: "[Start]".into(),
                 action: UiAction::StartHeist(2),
             },
             MenuItem {
-                label: "Extracao da Dupla (500m + 3*)".into(),
-                value: "[Iniciar]".into(),
+                label: "Duo Extraction (500m + 3*)".into(),
+                value: "[Start]".into(),
                 action: UiAction::StartHeist(3),
             },
             MenuItem {
-                label: "Cancelar Assalto Ativo".into(),
-                value: "[Parar]".into(),
+                label: "Cancel Active Heist".into(),
+                value: "[Stop]".into(),
                 action: UiAction::CancelHeist,
             },
         ],
@@ -478,7 +478,7 @@ impl OverlayUi {
 }
 
 extern "system" fn wnd_proc(hwnd: *mut c_void, msg: u32, wp: usize, lp: isize) -> isize {
-    // SAFETY: procedimento padrao Win32 para janela overlay.
+    // SAFETY: standard Win32 procedure for the overlay window.
     unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
 }
 
@@ -487,7 +487,7 @@ fn to_wide(s: &str) -> Vec<u16> {
 }
 
 fn key_edge(vk: i32, prev: &mut bool) -> bool {
-    // SAFETY: consulta estado de tecla Win32.
+    // SAFETY: queries the Win32 key state.
     let now = unsafe { (GetAsyncKeyState(vk) as u16 & 0x8000) != 0 };
     let e = now && !*prev;
     *prev = now;
@@ -495,7 +495,7 @@ fn key_edge(vk: i32, prev: &mut bool) -> bool {
 }
 
 fn fill(hdc: *mut c_void, l: i32, t: i32, r: i32, b: i32, color: u32) {
-    // SAFETY: cria pincel solido GDI, preenche retangulo e libera imediatamente.
+    // SAFETY: creates a solid GDI brush, fills the rectangle and releases it right away.
     unsafe {
         let br = CreateSolidBrush(color);
         let rc = Rect {
@@ -518,7 +518,7 @@ fn draw_text(hdc: *mut c_void, s: &str, l: i32, t: i32, r: i32, b: i32, color: u
         right: r,
         bottom: b,
     };
-    // SAFETY: desenha texto UTF-16 no DC de memoria.
+    // SAFETY: draws UTF-16 text into the memory DC.
     unsafe {
         SetTextColor(hdc, color);
         DrawTextW(
@@ -534,15 +534,15 @@ fn draw_text(hdc: *mut c_void, s: &str, l: i32, t: i32, r: i32, b: i32, color: u
 fn overlay_thread(state: Arc<Mutex<HudSnapshot>>, tx: Sender<UiAction>, stop: Arc<AtomicBool>) {
     let class_name = to_wide("GTA6CoopOverlayWndClassV3");
     let title = to_wide("GTA6CoopOverlay");
-    // SAFETY: consulta PID do processo atual.
+    // SAFETY: queries the PID of the current process.
     let my_pid = unsafe { GetCurrentProcessId() };
 
-    // Protecao definitiva contra o conflito com EnumWindows do LarpCity/VIctory:
-    // NUNCA cria a janela do overlay antes da janela principal real do jogo (>= 640x360)
-    // existir e estar em foco — assim o SwapChain D3D12 nunca se prende na janela do HUD!
+    // Hard protection against the LarpCity/VIctory EnumWindows conflict:
+    // NEVER create the overlay window before the real game main window (>= 640x360)
+    // exists and holds focus, so the D3D12 SwapChain never latches onto the HUD window!
     let mut owner_hwnd: *mut c_void = std::ptr::null_mut();
     while !stop.load(Ordering::Relaxed) {
-        // SAFETY: verifica se a janela em primeiro plano pertence ao larp.exe e tem tamanho de jogo.
+        // SAFETY: checks that the foreground window belongs to larp.exe and has game size.
         let ready = unsafe {
             let fg = GetForegroundWindow();
             if !fg.is_null() {
@@ -575,8 +575,8 @@ fn overlay_thread(state: Arc<Mutex<HudSnapshot>>, tx: Sender<UiAction>, stop: Ar
         return;
     }
 
-    // SAFETY: cria janela Win32 compacta vinculada como owned popup da janela real do jogo
-    // (ZERO WS_EX_LAYERED / ZERO alpha sobre a tela do jogo; oculta fora de foco e com [Home]).
+    // SAFETY: creates a compact Win32 window bound as an owned popup of the real game window
+    // (ZERO WS_EX_LAYERED / ZERO alpha over the game screen; hidden when out of focus and with [Home]).
     let (hwnd, tag_hwnds, hinst_reg) = unsafe {
         let hinst = GetModuleHandleW(std::ptr::null());
         UnregisterClassW(class_name.as_ptr(), hinst);
@@ -643,7 +643,7 @@ fn overlay_thread(state: Arc<Mutex<HudSnapshot>>, tx: Sender<UiAction>, stop: Ar
         let h_title = -(20.0 * sc).round() as i32;
         let h_body = -(16.0 * sc).round() as i32;
         let h_small = -(13.0 * sc).round() as i32;
-        // SAFETY: cria fontes GDI proporcionais a resolucao (1080p / 1440p / 4K).
+        // SAFETY: creates GDI fonts proportional to the resolution (1080p / 1440p / 4K).
         unsafe {
             (
                 CreateFontW(
@@ -718,7 +718,7 @@ fn overlay_thread(state: Arc<Mutex<HudSnapshot>>, tx: Sender<UiAction>, stop: Ar
 
     while !stop.load(Ordering::Relaxed) {
         let mut msg = Msg::default();
-        // SAFETY: drena fila de mensagens da janela overlay e das plaquinhas 3D.
+        // SAFETY: drains the message queue of the overlay window and of the 3D nametags.
         unsafe {
             while PeekMessageW(&mut msg, hwnd, 0, 0, PM_REMOVE) != 0 {
                 TranslateMessage(&msg);
@@ -734,8 +734,8 @@ fn overlay_thread(state: Arc<Mutex<HudSnapshot>>, tx: Sender<UiAction>, stop: Ar
             }
         }
 
-        // So exibe/processa quando o proprio jogo (`larp.exe`) estiver em foco!
-        // SAFETY: consultas Win32 de foco e geometria da janela em primeiro plano.
+        // Only shows and processes while the game itself (`larp.exe`) holds focus!
+        // SAFETY: Win32 queries for the foreground window focus and geometry.
         let game_rect = unsafe {
             let fg = GetForegroundWindow();
             if fg.is_null() {
@@ -759,13 +759,13 @@ fn overlay_thread(state: Arc<Mutex<HudSnapshot>>, tx: Sender<UiAction>, stop: Ar
         let Some(grc) = game_rect else {
             crate::input::set_menu_blocking_input(false);
             if is_shown {
-                // SAFETY: oculta imediatamente quando Alt+Tab / CMD esta na frente.
+                // SAFETY: hides right away when Alt+Tab / CMD is in front.
                 unsafe { ShowWindow(hwnd, SW_HIDE) };
                 is_shown = false;
             }
             for (i, &th) in tag_hwnds.iter().enumerate() {
                 if tag_shown[i] && !th.is_null() {
-                    // SAFETY: oculta plaquinha 3D fora do foco do jogo.
+                    // SAFETY: hides the 3D nametag while the game is out of focus.
                     unsafe { ShowWindow(th, SW_HIDE) };
                     tag_shown[i] = false;
                 }
@@ -780,10 +780,10 @@ fn overlay_thread(state: Arc<Mutex<HudSnapshot>>, tx: Sender<UiAction>, stop: Ar
             sel_idx = items.len() - 1;
         }
 
-        // Entradas de teclado + Controle Xbox/PS (estilo LarpCity / console):
-        // [Home] / [LB+Back] oculta/mostra todo o overlay
-        // [F5] abre/fecha o Menu Co-op
-        // Dentro do Menu: D-Pad ou Analogico Esq (com auto-repeat), LB/RB trocam abas, A confirma, B fecha
+        // Keyboard input + Xbox/PS controller (LarpCity / console style):
+        // [Home] / [LB+Back] hides/shows the whole overlay
+        // [F5] opens/closes the Co-op Menu
+        // Inside the Menu: D-Pad or Left Analog (with auto-repeat), LB/RB switch tabs, A confirms, B closes
         let now_ui = Instant::now();
         pad.poll();
         if key_edge(VK_HOME, &mut home_prev) || pad.overlay_hide_pressed() {
@@ -792,7 +792,7 @@ fn overlay_thread(state: Arc<Mutex<HudSnapshot>>, tx: Sender<UiAction>, stop: Ar
                 menu_open = false;
             }
         }
-        // Só F5: LB+RB e RB+D-Pad ja sao comandos do proprio jogo.
+        // F5 only: LB+RB and RB+D-Pad are already commands of the game itself.
         let toggle_menu = key_edge(VK_F5, &mut f5_prev);
         if toggle_menu {
             if overlay_hidden {
@@ -852,12 +852,12 @@ fn overlay_thread(state: Arc<Mutex<HudSnapshot>>, tx: Sender<UiAction>, stop: Ar
         let gw = grc.right - grc.left;
         let gh = grc.bottom - grc.top;
 
-        // Escala automatica para 1080p (1.0x), 1440p (1.33x) e 4K (2.0x)
+        // Automatic scale for 1080p (1.0x), 1440p (1.33x) and 4K (2.0x)
         let sc = (gh as f32 / 1080.0).clamp(1.0, 2.0);
         let q = (sc * 100.0).round() as i32;
         if (q - font_scale_q).abs() >= 8 {
             font_scale_q = q;
-            // SAFETY: substitui fontes GDI ao detectar mudanca de resolucao/DPI.
+            // SAFETY: replaces the GDI fonts when a resolution/DPI change is detected.
             unsafe {
                 DeleteObject(font_title);
                 DeleteObject(font_body);
@@ -939,14 +939,14 @@ fn overlay_thread(state: Arc<Mutex<HudSnapshot>>, tx: Sender<UiAction>, stop: Ar
         let (wx, wy, ww, wh) = match mode {
             DrawMode::None => {
                 if is_shown {
-                    // SAFETY: oculta janela principal quando Home desativou o overlay ou nada a desenhar.
+                    // SAFETY: hides the main window when Home disabled the overlay or there is nothing to draw.
                     unsafe { ShowWindow(hwnd, SW_HIDE) };
                     is_shown = false;
                 }
                 if overlay_hidden {
                     for (i, &th) in tag_hwnds.iter().enumerate() {
                         if tag_shown[i] && !th.is_null() {
-                            // SAFETY: oculta tambem todos os nametags 3D com Home.
+                            // SAFETY: also hides every 3D nametag with Home.
                             unsafe { ShowWindow(th, SW_HIDE) };
                             tag_shown[i] = false;
                         }
@@ -961,7 +961,7 @@ fn overlay_thread(state: Arc<Mutex<HudSnapshot>>, tx: Sender<UiAction>, stop: Ar
             | DrawMode::HudPill { x, y, w, h } => (x, y, w, h),
         };
 
-        // SAFETY: posiciona a janela compacta sempre no topo do jogo (sem roubar foco) e renderiza.
+        // SAFETY: places the compact window always on top of the game (without stealing focus) and renders.
         unsafe {
             SetWindowPos(
                 hwnd,
@@ -1031,17 +1031,17 @@ fn overlay_thread(state: Arc<Mutex<HudSnapshot>>, tx: Sender<UiAction>, stop: Ar
                         fill(mdc, 0, 0, ww, s(3), neon_pink);
                         fill(mdc, 0, s(54), ww, s(56), neon_cyan);
 
-                        let role = if snap.is_host { "HOST" } else { "CLIENTE" };
+                        let role = if snap.is_host { "HOST" } else { "CLIENT" };
                         let status = if snap.active { "ONLINE" } else { "SOLO" };
                         let line1 = format!(
-                            "GTA VI CO-OP  |  {} [{}/{}]  |  Sala: {}",
+                            "GTA VI CO-OP  |  {} [{}/{}]  |  Room: {}",
                             role,
                             snap.online.max(1),
                             snap.room_max.max(4),
                             snap.room_code
                         );
                         let line2 = format!(
-                            "{} ({})  |  NPCs: {}  |  [F5] Menu  |  [Home] Ocultar",
+                            "{} ({})  |  NPCs: {}  |  [F5] Menu  |  [Home] Hide",
                             snap.protag_name, status, snap.npc_count
                         );
                         SelectObject(mdc, font_small);
@@ -1081,7 +1081,7 @@ fn overlay_thread(state: Arc<Mutex<HudSnapshot>>, tx: Sender<UiAction>, stop: Ar
                         }
                         if let Some(secs) = snap.downed_secs_left {
                             let msg =
-                                format!("CAIDO! Aguardando parceiro reanimar [F11/Y] ({secs}s)");
+                                format!("DOWNED! Waiting for partner to revive [F11/Y] ({secs}s)");
                             fill(mdc, 0, by, ww, by + s(28), rgb(70, 14, 24));
                             fill(mdc, 0, by, s(4), by + s(28), rgb(255, 60, 60));
                             draw_text(
@@ -1219,7 +1219,7 @@ fn overlay_thread(state: Arc<Mutex<HudSnapshot>>, tx: Sender<UiAction>, stop: Ar
                         fill(mdc, 0, wh - s(32), ww, wh - s(2), bg_panel);
                         draw_text(
                             mdc,
-                            "D-Pad/Stick: Mover | LB/RB: Abas | A/Enter: OK | B/F5: Fechar | Home: Ocultar",
+                            "D-Pad/Stick: Move | LB/RB: Tabs | A/Enter: OK | B/F5: Close | Home: Hide",
                             s(14),
                             wh - s(24),
                             ww - s(10),
@@ -1239,7 +1239,7 @@ fn overlay_thread(state: Arc<Mutex<HudSnapshot>>, tx: Sender<UiAction>, stop: Ar
             }
         }
 
-        // Renderiza Nametags 3D compactos escalados em cima da cabeca dos amigos
+        // Renders the compact scaled 3D Nametags above the friend heads
         let allow_tags =
             !overlay_hidden && snap.show_nametags && !menu_open && snap.sky_banner.is_none();
         for (i, &th) in tag_hwnds.iter().enumerate() {
@@ -1251,7 +1251,7 @@ fn overlay_thread(state: Arc<Mutex<HudSnapshot>>, tx: Sender<UiAction>, stop: Ar
                 let th_px = s(24);
                 let tx = grc.left + (tag.x_norm * gw as f32) as i32 - tw / 2;
                 let ty = grc.top + (tag.y_norm * gh as f32) as i32 - th_px - s(4);
-                // SAFETY: mini-janela solida compacta exatamente sobre a cabeca do parceiro.
+                // SAFETY: compact solid mini-window exactly over the partner head.
                 unsafe {
                     SetWindowPos(
                         th,
@@ -1297,7 +1297,7 @@ fn overlay_thread(state: Arc<Mutex<HudSnapshot>>, tx: Sender<UiAction>, stop: Ar
                     }
                 }
             } else if tag_shown[i] {
-                // SAFETY: oculta plaquinha quando amigo saiu da tela, menu esta aberto ou Home ocultou.
+                // SAFETY: hides the nametag when the friend left the screen, the menu is open or Home hid it.
                 unsafe { ShowWindow(th, SW_HIDE) };
                 tag_shown[i] = false;
             }
@@ -1307,7 +1307,7 @@ fn overlay_thread(state: Arc<Mutex<HudSnapshot>>, tx: Sender<UiAction>, stop: Ar
     }
 
     crate::input::set_menu_blocking_input(false);
-    // SAFETY: limpa fontes e janelas Win32 antes de encerrar a thread.
+    // SAFETY: cleans up the fonts and Win32 windows before ending the thread.
     unsafe {
         DeleteObject(font_title);
         DeleteObject(font_body);

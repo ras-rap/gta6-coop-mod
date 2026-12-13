@@ -39,7 +39,7 @@ impl CoopConfig {
             relay_addr: "72.60.255.96:7777".to_string(),
             room_code: "vice6".to_string(),
             player_name: "Player".to_string(),
-            public_room_name: "Sala GTA6 BR".to_string(),
+            public_room_name: "GTA6 Co-op Room".to_string(),
             force_role: RolePref::Auto,
             target_protag: None,
             anti_slowmo: true,
@@ -81,12 +81,12 @@ impl CoopConfig {
         } else {
             let _ = fs::create_dir_all(stuff_dir);
             let default_ini = concat!(
-                "# Configuracao do GTA VI Co-op Mod (1.0.2.1)\n",
+                "# GTA VI Co-op Mod configuration (1.0.2.1)\n",
                 "enabled=1\n",
                 "relay=72.60.255.96:7777\n",
                 "room=vice6\n",
                 "name=Player\n",
-                "public_room_name=Sala GTA6 BR\n",
+                "public_room_name=GTA6 Co-op Room\n",
                 "anti_slowmo=1\n",
                 "shared_slowmo=0\n",
                 "sync_npcs=1\n",

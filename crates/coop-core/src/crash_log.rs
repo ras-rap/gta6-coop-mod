@@ -1,6 +1,6 @@
-//! Registro de crash: um *vectored exception handler* grava no `coop_core.log` o codigo da
-//! excecao, o modulo + deslocamento onde ela ocorreu e a ultima etapa do Co-op em execucao
-//! (na thread principal e na script thread). Nao trata nada: so anota e deixa seguir.
+//! Crash log: a *vectored exception handler* writes into `coop_core.log` the exception code,
+//! the module + offset where it happened and the last Co-op step in execution
+//! (on the main thread and on the script thread). It handles nothing: it only records and moves on.
 
 use std::ffi::c_void;
 use std::fs::OpenOptions;
@@ -48,13 +48,13 @@ static MAIN_L: AtomicUsize = AtomicUsize::new(0);
 static SCRIPT_P: AtomicPtr<u8> = AtomicPtr::new(std::ptr::null_mut());
 static SCRIPT_L: AtomicUsize = AtomicUsize::new(0);
 
-/// Etapa atual da thread principal do Co-op (sessao).
+/// Current step of the Co-op main thread (session).
 pub fn crumb(step: &'static str) {
     MAIN_L.store(step.len(), Ordering::Relaxed);
     MAIN_P.store(step.as_ptr().cast_mut(), Ordering::Release);
 }
 
-/// Etapa atual da script thread (natives e puppets).
+/// Current step of the script thread (natives and puppets).
 pub fn crumb_script(step: &'static str) {
     SCRIPT_L.store(step.len(), Ordering::Relaxed);
     SCRIPT_P.store(step.as_ptr().cast_mut(), Ordering::Release);
@@ -65,8 +65,8 @@ fn read_crumb(p: &AtomicPtr<u8>, l: &AtomicUsize) -> &'static str {
     if ptr.is_null() {
         return "-";
     }
-    // SAFETY: so recebe `&'static str` (ponteiro e tamanho do mesmo literal; uma corrida
-    // entre os dois stores no maximo corta o nome, que e ASCII).
+    // SAFETY: only receives `&'static str` (pointer and length of the same literal; a race
+    // between the two stores at most truncates the name, which is ASCII).
     let bytes = unsafe { std::slice::from_raw_parts(ptr, l.load(Ordering::Relaxed)) };
     std::str::from_utf8(bytes).unwrap_or("?")
 }
@@ -85,7 +85,7 @@ fn is_fatal(code: u32) -> bool {
 
 fn module_of(addr: usize) -> (String, usize) {
     let mut module: *mut c_void = std::ptr::null_mut();
-    // SAFETY: consulta o modulo dono do endereco sem alterar a contagem de referencias.
+    // SAFETY: queries the module that owns the address without touching the reference count.
     unsafe {
         if GetModuleHandleExW(
             FROM_ADDRESS | UNCHANGED_REFCOUNT,
@@ -105,7 +105,7 @@ fn module_of(addr: usize) -> (String, usize) {
 }
 
 unsafe extern "system" fn on_exception(ep: *mut ExceptionPointers) -> i32 {
-    // SAFETY: ponteiros entregues pelo Windows ao handler.
+    // SAFETY: pointers handed to the handler by Windows.
     let Some(rec) = (unsafe { ep.as_ref().and_then(|e| e.record.as_ref()) }) else {
         return CONTINUE_SEARCH;
     };
@@ -126,7 +126,7 @@ unsafe extern "system" fn on_exception(ep: *mut ExceptionPointers) -> i32 {
     } else {
         String::new()
     };
-    // SAFETY: sem efeitos colaterais.
+    // SAFETY: no side effects.
     let tid = unsafe { GetCurrentThreadId() };
     let line = format!(
         "[coop-core] [CRASH?] excecao 0x{:08X} em {module}+0x{off:x}{access} thread={tid} \
@@ -146,7 +146,7 @@ pub fn install(stuff_dir: &Path) -> bool {
     if !HANDLE.load(Ordering::Acquire).is_null() {
         return true;
     }
-    // SAFETY: registra o handler; removido em `uninstall` antes da DLL sair da memoria.
+    // SAFETY: registers the handler; removed in `uninstall` before the DLL leaves memory.
     let h = unsafe { AddVectoredExceptionHandler(1, on_exception) };
     HANDLE.store(h, Ordering::Release);
     !h.is_null()
@@ -155,7 +155,7 @@ pub fn install(stuff_dir: &Path) -> bool {
 pub fn uninstall() {
     let h = HANDLE.swap(std::ptr::null_mut(), Ordering::AcqRel);
     if !h.is_null() {
-        // SAFETY: handle devolvido por `AddVectoredExceptionHandler`.
+        // SAFETY: handle returned by `AddVectoredExceptionHandler`.
         unsafe {
             RemoveVectoredExceptionHandler(h);
         }

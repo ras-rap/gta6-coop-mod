@@ -1,15 +1,15 @@
-//! Camera cinematografica de transicao no ceu (estilo GTA V / GTA Online Switch Cam):
+//! Cinematic transition camera in the sky (GTA V / GTA Online Switch Cam style):
 //!
-//! Instala um hook `E8 rel32` leve em `cam_update_callsite (0x0a81_960)` -> chama o alvo
-//! original `cam_update_orig_target (0x0548_9f0)` e, apenas quando uma transicao de entrada
-//! em sala esta ativa, sobrescreve `g_RenderedCamFrame` (`cam_mat_base: 0x0a02_cf40`) com:
-//! 1. Subida em 3 saltos ("Zoom Out": +35m -> +115m -> +290m olhando para baixo)
-//! 2. Voo suave nas nuvens ate as coordenadas do Host enquanto sincroniza protagonista,
-//!    hora, clima, estrelas, NPCs e streaming da area do Host (sem fechar o jogo!)
-//! 3. Descida em 3 mergulhos ("Zoom In": +290m -> +115m -> +32m -> camera normal!)
+//! Installs a lightweight `E8 rel32` hook at `cam_update_callsite (0x0a81_960)` -> calls the
+//! original target `cam_update_orig_target (0x0548_9f0)` and, only while an incoming room
+//! transition is active, overwrites `g_RenderedCamFrame` (`cam_mat_base: 0x0a02_cf40`) with:
+//! 1. A climb in 3 jumps ("Zoom Out": +35m -> +115m -> +290m looking down)
+//! 2. A smooth flight through the clouds to the Host coordinates while syncing protagonist,
+//!    time, weather, stars, NPCs and streaming of the Host area (without closing the game!)
+//! 3. A descent in 3 dives ("Zoom In": +290m -> +115m -> +32m -> normal camera!)
 //!
-//! Zero custo quando inativa e restauracao completa dos bytes originais em `uninstall()`
-//! para total compatibilidade com Hot-Reload.
+//! Zero cost when inactive and a full restore of the original bytes in `uninstall()`
+//! for total hot reload compatibility.
 
 use crate::engine::pack_sector_pos;
 use std::ffi::c_void;
@@ -41,7 +41,7 @@ static SKY_POS_X: AtomicU32 = AtomicU32::new(0);
 static SKY_POS_Y: AtomicU32 = AtomicU32::new(0);
 static SKY_POS_Z: AtomicU32 = AtomicU32::new(0);
 
-/// Instala o hook pos-update da camera 3D na build 1.0.2.1.
+/// Installs the post-update hook of the 3D camera on build 1.0.2.1.
 pub fn install(game_base: usize) -> bool {
     if game_base == 0 || CALLSITE_ADDR.load(Ordering::Acquire) != 0 {
         return CALLSITE_ADDR.load(Ordering::Acquire) != 0;
@@ -49,7 +49,7 @@ pub fn install(game_base: usize) -> bool {
     let callsite = game_base + CAM_UPDATE_CALLSITE;
     let orig_target = game_base + CAM_UPDATE_ORIG_TARGET;
 
-    // SAFETY: confere opcode 0xE8 e destino exato antes de modificar.
+    // SAFETY: checks the 0xE8 opcode and the exact target before modifying.
     let orig_rel = unsafe {
         if *(callsite as *const u8) != 0xE8 {
             return false;
@@ -74,7 +74,7 @@ pub fn install(game_base: usize) -> bool {
     CAM_MAT_ADDR.store(game_base + CAM_MAT_BASE, Ordering::Release);
     ORIG_REL32.store(orig_rel, Ordering::Release);
 
-    // SAFETY: grava stub executavel e redireciona apenas o rel32 do CALL.
+    // SAFETY: writes the executable stub and redirects only the CALL rel32.
     unsafe {
         std::ptr::copy_nonoverlapping(stub.as_ptr(), stub_addr as *mut u8, stub.len());
         let mut old = 0u32;
@@ -96,13 +96,13 @@ pub fn install(game_base: usize) -> bool {
     true
 }
 
-/// Desliga a camera do ceu e restaura o `rel32` original (seguro para Hot-Reload).
+/// Turns the sky camera off and restores the original `rel32` (hot reload safe).
 pub fn uninstall() {
     SKY_ACTIVE.store(false, Ordering::Release);
     let callsite = CALLSITE_ADDR.swap(0, Ordering::AcqRel);
     if callsite != 0 {
         let orig_rel = ORIG_REL32.load(Ordering::Acquire);
-        // SAFETY: restaura exatamente o rel32 original validado no install.
+        // SAFETY: restores exactly the original rel32 validated on install.
         unsafe {
             let mut old = 0u32;
             if VirtualProtect(callsite as *mut c_void, 8, PAGE_EXECUTE_READWRITE, &mut old) != 0 {
@@ -129,7 +129,7 @@ fn set_sky_override(pos: Option<[f32; 3]>) {
     }
 }
 
-/// Callback lock-free executado logo apos o update da camera do motor 3D.
+/// Lock-free callback executed right after the 3D engine camera update.
 extern "system" fn sky_cam_post_update() {
     if !SKY_ACTIVE.load(Ordering::Acquire) {
         return;
@@ -146,12 +146,12 @@ extern "system" fn sky_cam_post_update() {
     if !pos.iter().all(|v| v.is_finite() && v.abs() < 80_000.0) {
         return;
     }
-    // Base ortonormal olhando de cima para baixo (estilo GTA Switch Cam: pitch ~ -82 graus)
+    // Orthonormal basis looking straight down (GTA Switch Cam style: pitch ~ -82 degrees)
     let right = [1.0f32, 0.0, 0.0, 0.0];
     let forward = [0.0f32, 0.14, -0.990_15, 0.0];
     let up = [0.0f32, 0.990_15, 0.14, 0.0];
     let packed = pack_sector_pos(pos);
-    // SAFETY: `cam_mat` e `g_RenderedCamFrame` validado na build 1.0.2.1.
+    // SAFETY: `cam_mat` is `g_RenderedCamFrame`, validated on build 1.0.2.1.
     unsafe {
         std::ptr::write_volatile(cam_mat as *mut [f32; 4], right);
         std::ptr::write_volatile((cam_mat + 0x10) as *mut [f32; 4], forward);
@@ -170,7 +170,7 @@ fn alloc_near(target: usize, size: usize) -> Option<usize> {
             if cand < 0x10000 {
                 continue;
             }
-            // SAFETY: reserva pagina executavel proxima ao callsite para rel32.
+            // SAFETY: reserves an executable page near the callsite for the rel32.
             let p = unsafe {
                 VirtualAlloc(
                     cand as *mut c_void,
@@ -187,7 +187,7 @@ fn alloc_near(target: usize, size: usize) -> Option<usize> {
     None
 }
 
-/// Stub x86-64: chama `orig_fn`, preserva `rax`, chama `post_fn` e retorna.
+/// x86-64 stub: calls `orig_fn`, preserves `rax`, calls `post_fn` and returns.
 fn build_post_call_stub(orig_fn: usize, post_fn: usize) -> Vec<u8> {
     let mut c = Vec::with_capacity(64);
     // sub rsp, 0x28
@@ -196,7 +196,7 @@ fn build_post_call_stub(orig_fn: usize, post_fn: usize) -> Vec<u8> {
     c.extend([0x48, 0xB8]);
     c.extend((orig_fn as u64).to_le_bytes());
     c.extend([0xFF, 0xD0]);
-    // push rax; sub rsp, 0x20 (alinha stack em 16 bytes mantendo shadow space)
+    // push rax; sub rsp, 0x20 (aligns the stack to 16 bytes keeping the shadow space)
     c.push(0x50);
     c.extend([0x48, 0x83, 0xEC, 0x20]);
     // mov rax, post_fn; call rax
@@ -220,7 +220,7 @@ pub enum SkyPhase {
     Descending,
 }
 
-/// Maquina de estados da animacao de troca no ceu ao entrar em uma sala Co-op.
+/// State machine for the sky swap animation when entering a Co-op room.
 pub struct SkyTransition {
     pub phase: SkyPhase,
     pub room_label: String,
@@ -247,22 +247,22 @@ impl SkyTransition {
 
     pub fn banner_text(&self) -> String {
         match self.phase {
-            SkyPhase::Ascending => format!("SUBINDO AO CEU... ENTRANDO EM [{}]", self.room_label),
+            SkyPhase::Ascending => format!("RISING TO THE SKY... JOINING [{}]", self.room_label),
             SkyPhase::WaitingHost => format!(
-                "CONECTADO EM [{}] — AGUARDANDO SINAL DO HOST...",
+                "CONNECTED TO [{}]; WAITING FOR HOST SIGNAL...",
                 self.room_label
             ),
             SkyPhase::FlyingToHost => {
-                format!("VOANDO ATE O HOST EM [{}] — SINCRONIZANDO MUNDO...", self.room_label)
+                format!("FLYING TO HOST IN [{}]; SYNCING WORLD...", self.room_label)
             }
             SkyPhase::SettlingWorld => {
-                format!("CARREGANDO AREA E PERSONAGEM EM [{}]...", self.room_label)
+                format!("LOADING AREA AND CHARACTER IN [{}]...", self.room_label)
             }
-            SkyPhase::Descending => format!("DESCENDO PARA O MUNDO DE [{}]!", self.room_label),
+            SkyPhase::Descending => format!("DESCENDING TO [{}] WORLD!", self.room_label),
         }
     }
 
-    /// Atualiza a camera cinematografica. Retorna `true` quando a transicao terminou (pode remover).
+    /// Updates the cinematic camera. Returns `true` when the transition finished (may be removed).
     pub fn tick(
         &mut self,
         now: Instant,
@@ -280,7 +280,7 @@ impl SkyTransition {
 
         match self.phase {
             SkyPhase::Ascending => {
-                // 3 degraus classicos de subida ("Zoom Out"): +35m -> +115m -> +290m
+                // 3 classic climb steps ("Zoom Out"): +35m -> +115m -> +290m
                 let alt = if elapsed_phase < 0.45 {
                     35.0
                 } else if elapsed_phase < 0.90 {
@@ -304,7 +304,7 @@ impl SkyTransition {
                 false
             }
             SkyPhase::WaitingHost => {
-                // Flutua suavemente nas nuvens (+290m) esperando pacote do Host (timeout seguro: 12s)
+                // Floats smoothly in the clouds (+290m) waiting for a Host packet (safe timeout: 12s)
                 let sway = (elapsed_phase * 0.6).sin() * 4.0;
                 set_sky_override(Some([
                     self.start_pos[0] + sway,
@@ -315,7 +315,7 @@ impl SkyTransition {
                     self.phase = SkyPhase::FlyingToHost;
                     self.phase_started = now;
                 } else if now.duration_since(self.started_at) >= Duration::from_secs(12) {
-                    // Timeout seguro: desce de volta sem nunca ficar preso no ceu
+                    // Safe timeout: descends back without ever getting stuck in the sky
                     self.target_pos = Some(self.start_pos);
                     self.phase = SkyPhase::Descending;
                     self.phase_started = now;
@@ -326,7 +326,7 @@ impl SkyTransition {
                 let dst = self.target_pos.unwrap_or(self.start_pos);
                 let dur = 1.6f32;
                 let t = (elapsed_phase / dur).clamp(0.0, 1.0);
-                // Smoothstep suave pelas nuvens
+                // Gentle smoothstep through the clouds
                 let s = t * t * (3.0 - 2.0 * t);
                 let x = self.start_pos[0] + (dst[0] - self.start_pos[0]) * s;
                 let y = self.start_pos[1] + (dst[1] - self.start_pos[1]) * s;
@@ -339,7 +339,7 @@ impl SkyTransition {
                 false
             }
             SkyPhase::SettlingWorld => {
-                // Segura 1.2s acima do Host para streaming de texturas/predios e swap terminarem
+                // Holds 1.2s above the Host so texture/building streaming and the swap finish
                 let dst = self.target_pos.unwrap_or(self.start_pos);
                 set_sky_override(Some([dst[0], dst[1], dst[2] + 290.0]));
                 if (self.world_synced && elapsed_phase >= 1.2) || elapsed_phase >= 3.5 {
@@ -349,7 +349,7 @@ impl SkyTransition {
                 false
             }
             SkyPhase::Descending => {
-                // 3 mergulhos classicos ("Zoom In"): +290m -> +115m -> +32m -> solta a camera!
+                // 3 classic dives ("Zoom In"): +290m -> +115m -> +32m -> releases the camera!
                 let dst = self.target_pos.unwrap_or(self.start_pos);
                 if elapsed_phase < 0.45 {
                     set_sky_override(Some([dst[0], dst[1], dst[2] + 115.0]));

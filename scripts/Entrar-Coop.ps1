@@ -30,14 +30,14 @@ try {
     if ($Salas -and $Salas.Count -gt 0) {
         Write-Host "`nPublic rooms online right now:" -ForegroundColor Green
         foreach ($s in $Salas) {
-            $svTag = if ($s.tem_save) { "SAVE OK ($($s.save_kb) KB, Host=$($s.host_protag))" } else { "sem save" }
+            $svTag = if ($s.tem_save) { "SAVE OK ($($s.save_kb) KB, Host=$($s.host_protag))" } else { "no save" }
             Write-Host "  - $($s.sala) | Host: $($s.host) | [$($s.online)/$($s.max)] | $svTag"
         }
         Write-Host ""
     }
 } catch {}
 
-if (-not $PlayerName) { $PlayerName = Read-Host "Your Co-op name (e.g. Amigo)" }
+if (-not $PlayerName) { $PlayerName = Read-Host "Your Co-op name (e.g. Friend)" }
 if (-not $PlayerName) { $PlayerName = "Amigo" }
 if (-not $RoomCode)   { $RoomCode   = Read-Host "Host's room code (e.g. vice6)" }
 if (-not $RoomCode)   { $RoomCode   = "vice6" }
@@ -54,7 +54,7 @@ if ($HostProtag -notin @("jason","lucia")) { $HostProtag = "jason" }
 $MyProtag = if ($HostProtag -eq "jason") { "lucia" } else { "jason" }
 Write-Host "      Save received! Host plays '$HostProtag' -> you will join as '$MyProtag'!" -ForegroundColor Green
 
-# Isolamento TOTAL do save solo: sessao Co-op usa LARP_DATA_DIR separado!
+# TOTAL isolation from the solo save: the Co-op session uses a separate LARP_DATA_DIR!
 $CoopDataRoot = Join-Path $LarpDir "data_coop_session"
 $CoopTitleDir = Join-Path $CoopDataRoot "7952987A"
 if (Test-Path -LiteralPath $CoopTitleDir) {
@@ -66,7 +66,7 @@ Write-Host "[2/4] Setting up an isolated session folder ($CoopDataRoot); your so
 Expand-Archive -Path $ZipPath -DestinationPath $CoopTitleDir -Force
 Remove-Item -LiteralPath $ZipPath -Force -ErrorAction SilentlyContinue
 
-# Preserva settings.ini grafico do PC do amigo (resolucao/DLSS/VRAM proprios)
+# Keeps the friend PC graphics settings.ini (its own resolution/DLSS/VRAM)
 $SoloSettings = Join-Path $LarpDir "data\7952987A\settings.ini"
 if (Test-Path -LiteralPath $SoloSettings) {
     Copy-Item -LiteralPath $SoloSettings -Destination (Join-Path $CoopTitleDir "settings.ini") -Force
@@ -90,7 +90,7 @@ $JoinJson = @{
 } | ConvertTo-Json -Depth 3
 Set-Content -LiteralPath (Join-Path $StuffDir "coop_join.json") -Value $JoinJson -Encoding UTF8
 
-# Injeta LARP_DATA_DIR isolado via user.ps1 temporario e restaura automaticamente ao sair do jogo
+# Injects the isolated LARP_DATA_DIR through a temporary user.ps1 and restores it automatically when the game exits
 $UserPs1 = Join-Path $LarpDir "user.ps1"
 $UserPs1Bak = Join-Path $LarpDir "user.ps1.coop_bak"
 $HadUserPs1 = Test-Path -LiteralPath $UserPs1

@@ -1,5 +1,5 @@
-//! Thread de rede UDP nao-bloqueante para o relay `72.60.255.96:7777` (VCPH/VCPR/VCP3/VCPN/VCPE)
-//! + consulta HTTP assincrona de salas publicas (`GET http://<host>:7778/salas`).
+//! Non-blocking UDP network thread for the `72.60.255.96:7777` relay (VCPH/VCPR/VCP3/VCPN/VCPE)
+//! + asynchronous HTTP query of public rooms (`GET http://<host>:7778/salas`).
 
 use coop_proto::{
     CoopEvent, EntitySnap, MAX_UDP_PACKET, PlayerState, Roster, decode_entity_batch,
@@ -60,11 +60,11 @@ impl NetClient {
         player_name: String,
         public_room_name: String,
     ) -> Result<Self, String> {
-        let sock = UdpSocket::bind("0.0.0.0:0").map_err(|e| format!("bind udp falhou: {e}"))?;
+        let sock = UdpSocket::bind("0.0.0.0:0").map_err(|e| format!("udp bind failed: {e}"))?;
         sock.connect(&relay_addr)
-            .map_err(|e| format!("connect udp {relay_addr} falhou: {e}"))?;
+            .map_err(|e| format!("udp connect to {relay_addr} failed: {e}"))?;
         sock.set_nonblocking(true)
-            .map_err(|e| format!("set_nonblocking falhou: {e}"))?;
+            .map_err(|e| format!("set_nonblocking failed: {e}"))?;
 
         let (out_tx, out_rx) = mpsc::channel::<NetOut>();
         let (in_tx, in_rx) = mpsc::channel::<NetIn>();
@@ -84,7 +84,7 @@ impl NetClient {
                         last_hello = now;
                     }
 
-                    // Drena envios da main thread
+                    // Drains sends from the main thread
                     for _ in 0..32 {
                         match out_rx.try_recv() {
                             Ok(NetOut::Player(st)) => {
@@ -103,7 +103,7 @@ impl NetClient {
                         }
                     }
 
-                    // Drena recebimentos do relay
+                    // Drains receives from the relay
                     let mut got_any = false;
                     for _ in 0..64 {
                         match sock.recv(&mut buf) {
@@ -129,7 +129,7 @@ impl NetClient {
                     }
                 }
             })
-            .map_err(|e| format!("spawn thread net falhou: {e}"))?;
+            .map_err(|e| format!("net thread spawn failed: {e}"))?;
 
         Ok(Self {
             tx: out_tx,
@@ -147,7 +147,7 @@ impl NetClient {
     }
 }
 
-/// Consulta `GET http://<host>:7778/salas` em segundo plano sem travar o jogo.
+/// Queries `GET http://<host>:7778/salas` in the background without freezing the game.
 pub fn fetch_public_rooms_async(relay_addr: &str) -> Receiver<Vec<PublicRoom>> {
     let host = relay_addr
         .split(':')

@@ -2,7 +2,7 @@
 
 Standalone co-op mod in Rust for **GTA VI (Xbox build `1.0.2.1`, Title ID `7952987A`)** running on **LarpCity** (and compatible emulators). **100% standalone** (no Menyoo-DX12 needed, compatible with DLSS Frame Generation / Streamline, FSR 3, and Intel/AMD x86-64-v3).
 
-> English translation of the upstream README. The original Brazilian Portuguese text is kept verbatim in [`README.pt-BR.md`](README.pt-BR.md). In-game menus and notifications are still Portuguese because they are compiled into `coop_core.dll`; see [`UI-STRINGS.en.md`](UI-STRINGS.en.md) for the full label translation.
+> English translation of the upstream README, and an English build: the menu labels, HUD, toasts, notifications, log lines, installer output and source comments in this fork are all English. The original Brazilian Portuguese README is kept verbatim in [`README.pt-BR.md`](README.pt-BR.md).
 
 ---
 
@@ -38,7 +38,7 @@ Follow these steps exactly in this order, completely safely:
   - On the driver's PC, the `VCP3` protocol identifies the real seat (`veh_seat` + `riding_slot`) and seats your friend's ped **in the passenger seat of YOUR real car**, without creating a second duplicated car!
   - Clean vehicle exit with the corrected native ABI (`BEGIN_EXIT_VEHICLE`), automatic door unlocking, and script-thread protection so the ped never tries to leave the seat by itself.
 - **Floating 3D nametags above your friend's head (`GET_SCREEN_COORD_FROM_WORLD_COORD`):**
-  - Shows real name plus distance (`Lucia • 12m`, `[CARONA]`, `[CARRO]`, `[CAIDO - F11/Y]`) floating exactly above each partner's head (auto-hidden off-screen, during cutscenes, and when the game loses focus).
+  - Shows real name plus distance (`Lucia • 12m`, `[PASSENGER]`, `[CAR]`, `[DOWNED - F11/Y]`) floating exactly above each partner's head (auto-hidden off-screen, during cutscenes, and when the game loses focus).
 - **Combat, real shots, and replicated police cruisers:**
   - Synced real shots (`CoopEvent::Shot` + physics `WorldProbe` raycast), making the partner aim/shoot in the right direction and dealing real damage to NPCs/cops on the Host!
   - **Police cruisers (sirens on!) and vehicles near the Host** are now replicated live to the Client (in addition to up to 24 on-foot NPCs/cops).
@@ -99,6 +99,7 @@ This fork exists to have a binary built from the `main` source, without dependin
 - `.cargo/config.toml` fixed: upstream pinned `C:\Users\paulo\...\rust-lld.exe` and the `.xwin-splat` libs on drive `D:`, paths that only exist on the author's machine.
 - `cargo test --workspace` passes before packaging.
 - Package `GTA6-Coop-Mod-v1.4.10-Windows-x64-fork.zip`, same layout as the original release.
+- Full English build: menu labels, HUD, toasts, notifications, log lines, installer output and source comments are translated. What stays in Portuguese is only the wire format, which has to match the relay and config: the `/salas` HTTP path, the `sala` JSON key, and the `coop.ini` keys (`enabled`, `relay`, `room`, `name`, ...).
 - Version strings disagree upstream: this README's title says `v1.4.5`, the feature heading says `v1.4.0`, and the strings compiled into `coop_core.dll` say `v1.4.10`. The fork release is tagged `v1.4.10` to match the code.
 
 ### Installing through the `mods\` folder (alternative to `bin\dxgi.dll`)

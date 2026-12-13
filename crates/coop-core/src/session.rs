@@ -1,11 +1,11 @@
-//! Maquina de estados completa da sessao Co-op v1.4.0 na main thread:
-//! - Menu Visual In-Game (`F5`: Criar Sala / Entrar na Sala / Dupla / Mundo / Assaltos)
-//! - Carona Natural com `Y` / `Triangulo` (Controle XInput) ou `F` (Teclado) sem carro duplicado
-//! - Nametags 3D flutuantes sobre a cabeca dos amigos (`GET_SCREEN_COORD_FROM_WORLD_COORD`)
-//! - Transicao Cinematografica no Ceu (Zoom Out -> Voo nas Nuvens -> Sincronia -> Zoom In)
-//! - Ponte de Script Thread 1.0.2.1: andar/correr, agachar, pular, armas reais, mirar/atirar, clima/hora exatos, cutscenes
-//! - Voz real & Xingamentos (`PgUp`/`PgDn`/Controle `LB+D-Pad`) com resposta automatica de NPCs
-//! - Replicacao de 24 NPCs + Viaturas da Policia com sirene + Bolsas/Espolios + Assaltos Co-op
+//! Full Co-op session state machine v1.4.0 on the main thread:
+//! - In-Game Visual Menu (`F5`: Create Room / Join Room / Duo / World / Heists)
+//! - Natural Ride Along with `Y` / `Triangle` (XInput Controller) or `F` (Keyboard) with no duplicated car
+//! - Floating 3D nametags above the friends' heads (`GET_SCREEN_COORD_FROM_WORLD_COORD`)
+//! - Cinematic Sky Transition (Zoom Out -> Flight into the Clouds -> Sync -> Zoom In)
+//! - Script Thread Bridge 1.0.2.1: walk/run, crouch, jump, real weapons, aim/shoot, exact weather/time, cutscenes
+//! - Real voice & Cursing (`PgUp`/`PgDn`/Controller `LB+D-Pad`) with automatic NPC replies
+//! - Replication of 24 NPCs + Police Cruisers with siren + Bags/Loot + Co-op Heists
 
 use crate::config::{CoopConfig, RolePref, log_core};
 use crate::engine::{GameEngine, LocalSnapshot, LocoState, dist_sq};
@@ -32,11 +32,11 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 const VK_CONTROL: i32 = 0x11;
-const VK_PRIOR: i32 = 0x21; // PageUp: Xingar / Insultar (NPC responde!)
-const VK_NEXT: i32 = 0x22; // PageDown: Cumprimentar / Falar (NPC responde!)
+const VK_PRIOR: i32 = 0x21; // PageUp: Curse / Insult (NPC replies!)
+const VK_NEXT: i32 = 0x22; // PageDown: Greet / Talk (NPC replies!)
 const VK_END: i32 = 0x23;
-const VK_E: i32 = 0x45; // E: Pegar bolsa/espolio/joia sincronizada no chao
-const VK_F: i32 = 0x46; // F: Carona Natural no carro do amigo (junto com Y/Triangulo do controle!)
+const VK_E: i32 = 0x45; // E: Pick up a synced bag/loot/jewel from the ground
+const VK_F: i32 = 0x46; // F: Natural Ride Along in the friend's car (along with Y/Triangle on the controller!)
 const VK_F8: i32 = 0x77;
 const VK_F11: i32 = 0x7A;
 const VK_F12: i32 = 0x7B;
@@ -59,7 +59,7 @@ unsafe extern "system" {
 }
 
 fn is_key_down(vk: i32) -> bool {
-    // SAFETY: leitura de estado de tecla Win32.
+    // SAFETY: Win32 key state read.
     unsafe { (GetAsyncKeyState(vk) as u16 & 0x8000) != 0 }
 }
 
@@ -73,13 +73,13 @@ fn key_pressed(vk: i32, prev: &mut bool) -> bool {
 struct RemotePeer {
     last_state: PlayerState,
     glide: Glide,
-    /// Ultimo puxao de trilha com o boneco correndo (no maximo 1 a cada 1,5 s).
+    /// Last path pull while the ped is running (at most 1 every 1.5 s).
     last_path_fix: Instant,
     ped_ptr: usize,
     veh_ptr: usize,
-    /// `true` quando o ped e o protagonista real da historia reaproveitado (nao destruir ao sair!).
+    /// `true` when the ped is the real story protagonist reused (do not destroy on leave!).
     story_owned: bool,
-    /// `true` quando o amigo esta sentado de carona dentro do NOSSO carro local.
+    /// `true` when the friend is sitting as a passenger inside OUR local car.
     riding_my_veh: bool,
     script_handle: [u64; 2],
     equipped_weapon: u32,
@@ -154,7 +154,7 @@ pub struct CoopSession {
     last_shot_seq: u32,
     last_radio_sent: Instant,
     last_radio_apply: Instant,
-    /// Ultima radio recebida de cada parceiro: `(quando, estacao, faixa, posicao)`.
+    /// Last radio received from each partner: `(when, station, track, position)`.
     peer_radio: HashMap<u8, (Instant, u8, u32, f32)>,
     veh_dump_seq: u32,
     end_prev: bool,
@@ -162,7 +162,7 @@ pub struct CoopSession {
     pgdn_prev: bool,
     e_prev: bool,
     f_prev: bool,
-    /// `(peer_slot, peer_veh_ptr, seat_idx)` quando o jogador local esta de carona no carro do amigo.
+    /// `(peer_slot, peer_veh_ptr, seat_idx)` when the local player is riding in the friend's car.
     local_riding: Option<(u8, usize, i8)>,
     local_has_duffel: bool,
     next_drop_id: u32,
@@ -184,12 +184,12 @@ pub struct CoopSession {
 
 impl CoopSession {
     pub fn new(game_base: usize, cfg: CoopConfig, rvas: crate::rvas::Rvas) -> Self {
-        // Inicia SEMPRE em Modo Solo seguro (sem conectar automaticamente no boot!).
-        // O jogador so entra em rede quando clicar em "Criar Sala" ou "Entrar na Sala" pelo [F5].
+        // ALWAYS starts in safe Solo Mode (no automatic connection at boot!).
+        // The player only joins the network when clicking "Create Room" or "Join Room" via [F5].
         log_core(
             &cfg.stuff_dir,
             &format!(
-                "Modo Solo seguro no boot (relay={}, sala='{}', nome='{}') — use [F5] para Criar/Entrar.",
+                "Safe solo mode at boot (relay={}, room='{}', name='{}'); use [F5] to Create/Join.",
                 cfg.relay_addr, cfg.room_code, cfg.player_name
             ),
         );
@@ -226,7 +226,7 @@ impl CoopSession {
             public_rooms: Vec::new(),
             rooms_rx,
             toast: Some((
-                "GTA VI Co-op v1.4.10 (Modo Solo)! [F5] Criar ou Entrar em Sala".into(),
+                "GTA VI Co-op v1.4.10 (Solo Mode)! [F5] Create or Join a Room".into(),
                 now,
             )),
             gamepad: GamepadTracker::default(),
@@ -273,7 +273,7 @@ impl CoopSession {
         match Protag::from_u8(protag) {
             Protag::Jason => "Jason".into(),
             Protag::Lucia => "Lucia".into(),
-            Protag::Custom => format!("Parceiro {slot}"),
+            Protag::Custom => format!("Partner {slot}"),
         }
     }
 
@@ -299,7 +299,7 @@ impl CoopSession {
         crash_log::crumb("tick");
         let now = Instant::now();
 
-        // End alterna Co-op ligado/pausado ao vivo
+        // End toggles Co-op on/paused live
         if key_pressed(VK_END, &mut self.end_prev) {
             self.toggle_coop();
         }
@@ -310,8 +310,8 @@ impl CoopSession {
             None
         };
 
-        // Cria o Overlay apenas depois que o mundo do jogo carregou (`local_player_ped != 0`),
-        // garantindo que o SwapChain D3D12 do LarpCity nunca capture a janela do overlay!
+        // Creates the Overlay only after the game world loaded (`local_player_ped != 0`),
+        // ensuring the LarpCity D3D12 SwapChain never captures the overlay window!
         if self.ui.is_none() && local_opt.is_some() {
             let initial_hud = HudSnapshot {
                 active: self.active,
@@ -322,7 +322,7 @@ impl CoopSession {
                 room_max: 4,
                 room_code: self.cfg.room_code.clone(),
                 player_name: self.cfg.player_name.clone(),
-                protag_name: "Carregando...".into(),
+                protag_name: "Loading...".into(),
                 anti_slowmo: self.cfg.anti_slowmo,
                 shared_slowmo: self.cfg.shared_slowmo,
                 sync_npcs: self.cfg.sync_npcs,
@@ -334,11 +334,11 @@ impl CoopSession {
             self.ui = Some(OverlayUi::start(initial_hud));
             log_core(
                 &self.cfg.stuff_dir,
-                "OverlayUi iniciado apos carga do mundo (SwapChain seguro).",
+                "OverlayUi started after world load (safe SwapChain).",
             );
         }
 
-        // Processa lista de salas recebida em segundo plano (GET /salas)
+        // Processes the room list received in the background (GET /salas)
         if let Some(rx) = &self.rooms_rx
             && let Ok(list) = rx.try_recv()
         {
@@ -346,10 +346,10 @@ impl CoopSession {
             self.rooms_rx = None;
         }
 
-        // Processa acoes clicadas no Menu Visual (F5)
+        // Processes actions clicked in the Visual Menu (F5)
         self.drain_ui_actions(now, local_opt.as_ref());
 
-        // Atualiza HUD Overlay a 10 Hz
+        // Updates the HUD Overlay at 10 Hz
         if now.duration_since(self.last_hud_push) >= HUD_PUSH_INTERVAL {
             self.last_hud_push = now;
             self.push_hud_snapshot(local_opt.as_ref());
@@ -369,7 +369,7 @@ impl CoopSession {
             return;
         };
 
-        // Estima velocidade instantanea real do jogador local (suavizada) para rede e Bot Parceiro
+        // Estimates the local player's real instantaneous speed (smoothed) for the network and Partner Bot
         if let Some((prev_p, prev_t)) = self.prev_local_sample {
             let dt = now.duration_since(prev_t).as_secs_f32();
             if dt >= 0.04 {
@@ -392,8 +392,8 @@ impl CoopSession {
             self.prev_local_sample = Some((local.pos, now));
         }
 
-        // Aguarda o mundo estabilizar por 4 s (fora de loading/fade/cutscene) antes de
-        // rodar spawn de puppets/NPCs, teleporte ou aplicacao de clima/estrelas — evita crash no boot!
+        // Waits for the world to settle for 4 s (outside loading/fade/cutscene) before
+        // running puppet/NPC spawn, teleport or weather/stars application, avoids a crash at boot!
         let sc_now = script_bridge::local_status();
         if sc_now.valid && !sc_now.screen_busy && !sc_now.in_cutscene {
             self.world_ready_since.get_or_insert(now);
@@ -404,7 +404,7 @@ impl CoopSession {
             .world_ready_since
             .is_some_and(|t| now.duration_since(t) >= WORLD_SETTLE_DELAY);
 
-        // 1. Anti-Slow-Motion (roda de armas LB, radio, Foco -> tempo real 1.0x)
+        // 1. Anti-Slow-Motion (LB weapon wheel, radio, Focus -> real time 1.0x)
         if world_settled {
             if self.cfg.anti_slowmo && !self.cfg.shared_slowmo {
                 self.engine.enforce_realtime_clock();
@@ -414,10 +414,10 @@ impl CoopSession {
             }
         }
 
-        // 2. Drenar mensagens da rede UDP
+        // 2. Drain UDP network messages
         self.drain_network(now, &local, world_settled);
 
-        // 3. Cliente no Save do Host: teleporte seguro apos mundo estavel + supressao local
+        // 3. Client on the Host's Save: safe teleport after the world settled + local suppression
         if !self.is_host() {
             if world_settled {
                 self.handle_client_join_setup(&local);
@@ -454,7 +454,7 @@ impl CoopSession {
             }
         } else {
             self.engine.set_local_population_suppressed(false);
-            // Atualiza maquina de Assaltos Co-op no Host
+            // Updates the Co-op Heist machine on the Host
             if world_settled
                 && let Some(ev) = self.heist.tick_host(&self.engine, &local)
                 && let Some(net) = &self.net
@@ -463,12 +463,12 @@ impl CoopSession {
             }
         }
 
-        // 4. Sistema de Revive + Protecao de cutscenes
+        // 4. Revive system + cutscene protection
         self.gamepad.poll();
         if world_settled {
             crash_log::crumb("step_revive");
             self.step_revive(now, &local);
-            // 5. Atalhos rapidos (Teclado + Controle Xbox/PS), Carona Natural Y/F, Tiros, Fala e Bolsas
+            // 5. Quick shortcuts (Keyboard + Xbox/PS Controller), Natural Ride Along Y/F, Shots, Speech and Bags
             crash_log::crumb("step_natural_ride");
             self.step_natural_ride(&local);
             crash_log::crumb("step_hotkeys");
@@ -485,7 +485,7 @@ impl CoopSession {
             self.step_world_drops(now, &local);
         }
 
-        // 6. Animacao Cinematografica no Ceu ao entrar em uma sala (Zoom Out -> Voo -> Zoom In)
+        // 6. Cinematic Sky animation when entering a room (Zoom Out -> Flight -> Zoom In)
         if let Some(sky) = &mut self.sky {
             let host_pos = self.peers.get(&0).map(|p| p.last_state.pos);
             let done = sky.tick(now, host_pos, self.applied_join_setup);
@@ -494,23 +494,23 @@ impl CoopSession {
                 let synced = sky.world_synced;
                 self.sky = None;
                 if synced {
-                    self.set_toast(format!("Bem-vindo a sala [{label}]! Tudo sincronizado."));
+                    self.set_toast(format!("Welcome to room [{label}]! Everything synced."));
                 } else {
                     self.set_toast(format!(
-                        "Sala [{label}] conectada (aguardando o Host entrar ou enviar sinal)."
+                        "Room [{label}] connected (waiting for the Host to join or signal)."
                     ));
                 }
             }
         }
 
-        // 7. Enviar estado local a 20 Hz (incluindo outfit_hash, arma e mira reais!)
+        // 7. Send local state at 20 Hz (including outfit_hash, real weapon and aim!)
         if now.duration_since(self.last_player_send) >= PLAYER_SEND_INTERVAL {
             self.last_player_send = now;
             crash_log::crumb("send_local_state");
             self.send_local_state(&local);
         }
 
-        // 8. Host varre ate 24 NPCs/Policia a 6 Hz
+        // 8. Host scans up to 24 NPCs/Police at 6 Hz
         let has_peers = !self.peers.is_empty();
         if self.is_host()
             && self.cfg.sync_npcs
@@ -543,7 +543,7 @@ impl CoopSession {
             }
         }
 
-        // 9. Atualizar puppets dos amigos e NPCs replicados SOMENTE apos mundo estavel (evita crash no loading!)
+        // 9. Update friend puppets and replicated NPCs ONLY after the world settled (avoids a crash during loading!)
         if world_settled {
             crash_log::crumb("step_remote_peers");
             self.step_remote_peers(now, &local);
@@ -555,7 +555,7 @@ impl CoopSession {
     fn toggle_coop(&mut self) {
         self.active = !self.active;
         if self.active {
-            self.set_toast("Co-op ATIVADO!");
+            self.set_toast("Co-op ENABLED!");
         } else {
             self.leave_room_solo();
         }
@@ -642,12 +642,12 @@ impl CoopSession {
                 self.upload_host_save_bg(local);
                 self.rooms_rx = Some(fetch_public_rooms_async(&self.cfg.relay_addr));
                 self.set_toast(format!(
-                    "Sala '{}' CRIADA (HOST)! Seu amigo ja pode entrar pelo [F5].",
+                    "Room '{}' CREATED (HOST)! Your friend can join via [F5].",
                     self.cfg.room_code
                 ));
             }
             Err(e) => {
-                self.set_toast(format!("Erro ao criar sala: {e}"));
+                self.set_toast(format!("Could not create room: {e}"));
             }
         }
     }
@@ -677,10 +677,10 @@ impl CoopSession {
                 if let Some(l) = local {
                     self.sky = Some(SkyTransition::start(l.pos, room_label.clone(), now));
                 }
-                self.set_toast(format!("Entrando em [{room_label}]... subindo ao ceu!"));
+                self.set_toast(format!("Joining [{room_label}]... rising to the sky!"));
             }
             Err(e) => {
-                self.set_toast(format!("Erro ao entrar na sala: {e}"));
+                self.set_toast(format!("Could not join room: {e}"));
             }
         }
     }
@@ -694,7 +694,7 @@ impl CoopSession {
         if let Some(old) = self.net.take() {
             old.stop();
         }
-        self.set_toast("Saiu da sala — Modo Solo ativo.");
+        self.set_toast("Left the room; Solo mode active.");
     }
 
     fn drain_ui_actions(&mut self, now: Instant, local: Option<&LocalSnapshot>) {
@@ -726,7 +726,7 @@ impl CoopSession {
                 }
                 UiAction::RefreshRooms => {
                     self.rooms_rx = Some(fetch_public_rooms_async(&self.cfg.relay_addr));
-                    self.set_toast("Buscando salas abertas na VPS...");
+                    self.set_toast("Searching for open rooms on the VPS...");
                 }
                 UiAction::LeaveRoomSolo => self.leave_room_solo(),
                 UiAction::ToggleHud => {
@@ -735,13 +735,13 @@ impl CoopSession {
                 UiAction::ToggleNametags => {
                     self.show_nametags = !self.show_nametags;
                     self.set_toast(format!(
-                        "Nametags 3D sobre Amigos: {}",
+                        "3D Nametags Above Friends: {}",
                         if self.show_nametags { "ON" } else { "OFF" }
                     ));
                 }
                 UiAction::UploadHostSaveNow => {
                     self.upload_host_save_bg(local);
-                    self.set_toast("Publicando seu Save atual na VPS em segundo plano...");
+                    self.set_toast("Publishing your current save to the VPS in the background...");
                 }
                 UiAction::RequestSwapProtag => {
                     if let Some(l) = local {
@@ -769,10 +769,10 @@ impl CoopSession {
                     if let Some(l) = local {
                         let next = l.protag.partner();
                         if self.engine.try_switch_protag(next) {
-                            self.set_toast(format!("Personagem trocado para {next:?}!"));
+                            self.set_toast(format!("Character switched to {next:?}!"));
                         } else {
                             self.set_toast(format!(
-                                "Carregando modelo {next:?}... tente novamente em 2s."
+                                "Loading model {next:?}... try again in 2s."
                             ));
                         }
                     }
@@ -780,7 +780,7 @@ impl CoopSession {
                 UiAction::ToggleAntiSlowMo => {
                     self.cfg.anti_slowmo = !self.cfg.anti_slowmo;
                     self.set_toast(format!(
-                        "Anti-Slow-Mo (Roda Armas/Foco): {}",
+                        "Anti-Slow-Mo (Weapon Wheel/Focus): {}",
                         if self.cfg.anti_slowmo {
                             "ON (1.0x)"
                         } else {
@@ -797,7 +797,7 @@ impl CoopSession {
                         }));
                     }
                     self.set_toast(format!(
-                        "Slow-Motion Compartilhado: {}",
+                        "Shared Slow-Motion: {}",
                         if self.cfg.shared_slowmo { "ON" } else { "OFF" }
                     ));
                 }
@@ -807,7 +807,7 @@ impl CoopSession {
                         self.cleanup_replicated_entities();
                     }
                     self.set_toast(format!(
-                        "Sync de NPCs & Policia: {}",
+                        "NPC & Police Sync: {}",
                         if self.cfg.sync_npcs { "ON" } else { "OFF" }
                     ));
                 }
@@ -817,7 +817,7 @@ impl CoopSession {
                         self.engine.set_local_population_suppressed(false);
                     }
                     self.set_toast(format!(
-                        "Suprimir Populacao Cliente: {}",
+                        "Suppress Client Population: {}",
                         if self.cfg.suppress_client_population {
                             "ON"
                         } else {
@@ -837,7 +837,7 @@ impl CoopSession {
                                 pos: l.pos,
                             }));
                         }
-                        self.set_toast(format!("Nivel de procurado definido para {stars}*!"));
+                        self.set_toast(format!("Wanted level set to {stars}*!"));
                     }
                 }
                 UiAction::StartHeist(kind_u8) => {
@@ -847,7 +847,7 @@ impl CoopSession {
                         if let Some(net) = &self.net {
                             let _ = net.tx.send(NetOut::Event(ev));
                         }
-                        self.set_toast(format!("{} iniciado!", k.title()));
+                        self.set_toast(format!("{} started!", k.title()));
                     }
                 }
                 UiAction::CancelHeist => {
@@ -855,7 +855,7 @@ impl CoopSession {
                     if let Some(net) = &self.net {
                         let _ = net.tx.send(NetOut::Event(self.heist.to_event()));
                     }
-                    self.set_toast("Assalto Co-op cancelado.");
+                    self.set_toast("Co-op heist cancelled.");
                 }
                 UiAction::Speak(cat) => {
                     if let Some(l) = local {
@@ -869,7 +869,7 @@ impl CoopSession {
                             .engine
                             .set_ped_duffel_bag(l.ped_ptr, self.local_has_duffel);
                         self.set_toast(format!(
-                            "Bolsa de Assalto nas costas: {}",
+                            "Heist duffel bag on back: {}",
                             if self.local_has_duffel {
                                 "EQUIPADA"
                             } else {
@@ -884,7 +884,7 @@ impl CoopSession {
                             l,
                             ITEM_BAG_OF_CASH,
                             5000,
-                            "Bolsa de Dinheiro ($5.000)",
+                            "Money Bag ($5,000)",
                         );
                     }
                 }
@@ -894,7 +894,7 @@ impl CoopSession {
                             l,
                             ITEM_JEWELRY,
                             2500,
-                            "Espolio de Joias/Ouro ($2.500)",
+                            "Jewelry/Gold Loot ($2,500)",
                         );
                     }
                 }
@@ -960,7 +960,7 @@ impl CoopSession {
             if at.elapsed() < Duration::from_secs(15) {
                 let p = Protag::from_u8(want);
                 Some(format!(
-                    "Parceiro quer ir de {p:?}! Pressione [F11] para trocar"
+                    "Partner wants to play {p:?}! Press [F11] to swap"
                 ))
             } else {
                 None
@@ -977,7 +977,7 @@ impl CoopSession {
                 sender_slot: self.my_slot(),
                 want_protag: want as u8,
             }));
-            self.set_toast(format!("Pedido de troca enviado -> {want:?}!"));
+            self.set_toast(format!("Swap request sent -> {want:?}!"));
         }
     }
 
@@ -999,7 +999,7 @@ impl CoopSession {
                 }));
             }
             self.set_toast(format!(
-                "Troca aceita (slot {from_slot}): voce agora e {my_new:?}!"
+                "Swap accepted (slot {from_slot}): you are now {my_new:?}!"
             ));
             return;
         }
@@ -1013,7 +1013,7 @@ impl CoopSession {
                         sender_slot: self.my_slot(),
                         target_slot: slot,
                     }));
-                    self.set_toast("Parceiro reanimado!");
+                    self.set_toast("Partner revived!");
                 }
                 break;
             }
@@ -1040,9 +1040,9 @@ impl CoopSession {
                     .seat_ped_in_passenger_seat(local.ped_ptr, peer.veh_ptr)
                 {
                     self.local_riding = Some((slot, peer.veh_ptr, seat as i8));
-                    self.set_toast(format!("Entrou de carona com {name}!"));
+                    self.set_toast(format!("You got in as passenger with {name}!"));
                 } else {
-                    self.set_toast(format!("Carro de {name} sem banco livre no momento."));
+                    self.set_toast(format!("{name}'s car has no free seat right now."));
                 }
             } else {
                 let target = [
@@ -1060,7 +1060,7 @@ impl CoopSession {
                 self.set_toast(format!("Teleportado ate {name}!"));
             }
         } else {
-            self.set_toast("Nenhum parceiro conectado na sala ainda.");
+            self.set_toast("No partner connected to the room yet.");
         }
     }
 
@@ -1081,10 +1081,10 @@ impl CoopSession {
                     let prev_online = self.roster.as_ref().map(|x| x.online).unwrap_or(0);
                     if r.online != prev_online {
                         self.set_toast(format!(
-                            "Sala [{}/{}] ({})",
+                            "Rooms [{}/{}] ({})",
                             r.online,
                             r.room_max,
-                            if r.is_host() { "HOST" } else { "CLIENTE" }
+                            if r.is_host() { "HOST" } else { "CLIENT" }
                         ));
                     }
                     self.roster = Some(r);
@@ -1146,20 +1146,20 @@ impl CoopSession {
                 NetIn::Event(ev) => {
                     if world_settled {
                         crash_log::crumb(match &ev {
-                            CoopEvent::Shot { .. } => "evento Shot",
-                            CoopEvent::EntityHit { .. } => "evento EntityHit",
-                            CoopEvent::CrimeReport { .. } => "evento CrimeReport",
-                            CoopEvent::Revive { .. } => "evento Revive",
-                            CoopEvent::SwapProtagReq { .. } => "evento SwapProtagReq",
-                            CoopEvent::SwapProtagAck { .. } => "evento SwapProtagAck",
-                            CoopEvent::SlowMoRule { .. } => "evento SlowMoRule",
-                            CoopEvent::Explosion { .. } => "evento Explosion",
-                            CoopEvent::HeistState { .. } => "evento HeistState",
-                            CoopEvent::Speech { .. } => "evento Speech",
-                            CoopEvent::ObjectDrop { .. } => "evento ObjectDrop",
-                            CoopEvent::ObjectMove { .. } => "evento ObjectMove",
-                            CoopEvent::ObjectPickup { .. } => "evento ObjectPickup",
-                            CoopEvent::Radio { .. } => "evento Radio",
+                            CoopEvent::Shot { .. } => "event Shot",
+                            CoopEvent::EntityHit { .. } => "event EntityHit",
+                            CoopEvent::CrimeReport { .. } => "event CrimeReport",
+                            CoopEvent::Revive { .. } => "event Revive",
+                            CoopEvent::SwapProtagReq { .. } => "event SwapProtagReq",
+                            CoopEvent::SwapProtagAck { .. } => "event SwapProtagAck",
+                            CoopEvent::SlowMoRule { .. } => "event SlowMoRule",
+                            CoopEvent::Explosion { .. } => "event Explosion",
+                            CoopEvent::HeistState { .. } => "event HeistState",
+                            CoopEvent::Speech { .. } => "event Speech",
+                            CoopEvent::ObjectDrop { .. } => "event ObjectDrop",
+                            CoopEvent::ObjectMove { .. } => "event ObjectMove",
+                            CoopEvent::ObjectPickup { .. } => "event ObjectPickup",
+                            CoopEvent::Radio { .. } => "event Radio",
                         });
                         self.handle_event(now, local, ev);
                     }
@@ -1186,8 +1186,8 @@ impl CoopSession {
                 self.engine.set_weather(host.weather_hash);
             }
         }
-        // Reaplica enquanto o Cliente estiver abaixo do Host: sem policia nem testemunha local,
-        // o jogo do Cliente zera as estrelas logo depois de uma aplicacao unica.
+        // Reapplies while the Client is below the Host: with no police and no local witness,
+        // the Client's game zeroes the stars right after a single application.
         let now = Instant::now();
         if host.wanted > local.wanted {
             if host.wanted != self.last_wanted_applied
@@ -1210,8 +1210,8 @@ impl CoopSession {
         let Some(host_state) = self.peers.get(&0).map(|p| p.last_state) else {
             return;
         };
-        // Nao forca `try_switch_protag()` automaticamente no boot (evita crash no RAGE 9);
-        // o jogador pode trocar Jason <-> Lucia a qualquer momento pelo menu [F5] -> Dupla.
+        // Does not force `try_switch_protag()` automatically at boot (avoids a crash on RAGE 9);
+        // the player can swap Jason <-> Lucia at any time through the [F5] -> Duo menu.
         let host_pos = host_state.pos;
         if dist_sq(local.pos, host_pos) > 15.0 * 15.0 {
             let spawn_pos = [host_pos[0] + 2.5, host_pos[1], host_pos[2] + 0.3];
@@ -1219,7 +1219,7 @@ impl CoopSession {
             self.engine
                 .move_ped(ped, spawn_pos, [0.0; 3], host_state.heading, true);
         }
-        self.set_toast("Conectado ao mundo do Host! [F5 -> Dupla] para trocar Jason/Lucia.");
+        self.set_toast("Connected to the Host's world! [F5 -> Duo] to swap Jason/Lucia.");
         self.applied_join_setup = true;
     }
 
@@ -1258,19 +1258,19 @@ impl CoopSession {
             self.engine
                 .set_ped_health(local.ped_ptr, (local.max_hp * 0.10).max(10.0));
             self.engine.set_ped_downed_ragdoll(local.ped_ptr, true);
-            self.set_toast("VOCE CAIU! Aguardando parceiro reanimar [F11 / Y]!");
+            self.set_toast("YOU'RE DOWN! Waiting for partner to revive [F11 / Y]!");
         }
     }
 
-    /// Carona Natural estilo GTA Online / RDR2-Coop:
-    /// Apertar `Y` / `Triangulo` (controle) ou `F` (teclado) a <= 5 m do carro do amigo
-    /// coloca voce direto no banco do passageiro sem arrancar o amigo do volante!
+    /// Natural Ride Along, GTA Online / RDR2-Coop style:
+    /// Pressing `Y` / `Triangle` (controller) or `F` (keyboard) within <= 5 m of the friend's car
+    /// puts you straight in the passenger seat without pulling the friend from behind the wheel!
     fn step_natural_ride(&mut self, local: &LocalSnapshot) {
         let f_edge = key_pressed(VK_F, &mut self.f_prev);
         let y_edge = self.gamepad.just_pressed(XINPUT_GAMEPAD_Y);
         let enter_pressed = f_edge || y_edge;
 
-        // 1. Mantem ou limpa o estado `local_riding` quando o jogador sai do carro do amigo
+        // 1. Keeps or clears the `local_riding` state when the player leaves the friend's car
         if let Some((slot, veh, _seat)) = self.local_riding {
             let ped_veh = self
                 .engine
@@ -1284,21 +1284,21 @@ impl CoopSession {
             if !still_in || !peer_still_drives {
                 self.local_riding = None;
             } else if enter_pressed {
-                // Jogador apertou Y/F para sair do carro do amigo
+                // Player pressed Y/F to leave the friend's car
                 self.engine.detach_ped_from_vehicle(local.ped_ptr);
                 self.local_riding = None;
-                self.set_toast("Voce desceu do carro do parceiro.");
+                self.set_toast("You got out of your partner's car.");
                 return;
             } else {
                 return;
             }
         }
 
-        // 2. Se esta a pe perto do carro do amigo (<= 5 m) e apertou Y / Triangulo / F -> entra no carona!
+        // 2. If on foot near the friend's car (<= 5 m) and Y / Triangle / F was pressed -> get in as passenger!
         if !enter_pressed || local.veh_ptr != 0 {
             return;
         }
-        // Prioridade: se ha um amigo caido muito perto (<= 4 m), Y reanima em vez de entrar em carro
+        // Priority: if a friend is downed very close (<= 4 m), Y revives instead of entering a car
         let near_downed = self.peers.values().any(|p| {
             (p.last_state.flags & pflags::DOWNED) != 0
                 && dist_sq(local.pos, p.last_state.pos) <= 16.0
@@ -1324,20 +1324,20 @@ impl CoopSession {
             let name = self.peer_display_name(slot, protag);
             if let Some(seat) = self.engine.seat_ped_in_passenger_seat(local.ped_ptr, veh) {
                 self.local_riding = Some((slot, veh, seat as i8));
-                self.set_toast(format!("Entrou de carona no carro de {name}!"));
+                self.set_toast(format!("You got in as passenger in {name}'s car!"));
             }
         }
     }
 
-    /// Transmite tiros reais (`CoopEvent::Shot`) com ponto de impacto fisico (`WorldProbe`).
+    /// Broadcasts real shots (`CoopEvent::Shot`) with the physical impact point (`WorldProbe`).
     fn step_local_shooting(
         &mut self,
         now: Instant,
         local: &LocalSnapshot,
         sc: &script_bridge::LocalScriptStatus,
     ) {
-        // Disparo novo desde o ultimo envio (o `shooting` dura 1 quadro de script e a sessao
-        // le em outro ritmo: sem o contador, muitos tiros nunca saiam).
+        // New shot since the last send (the `shooting` flag lasts 1 script frame and the session
+        // reads at another rhythm: without the counter, many shots never went out).
         let fired = sc.shot_seq != self.last_shot_seq || sc.shooting;
         if !fired
             || self.peers.is_empty()
@@ -1379,7 +1379,7 @@ impl CoopSession {
         }
     }
 
-    /// Envia as explosoes reais do mundo local (postos, carros, granadas, C4, RPG) capturadas pelo hook.
+    /// Sends the real explosions of the local world (gas stations, cars, grenades, C4, RPG) captured by the hook.
     fn step_local_explosions(&mut self) {
         let batch = explosion_hook::drain_outbox();
         if batch.is_empty() || self.peers.is_empty() {
@@ -1426,7 +1426,7 @@ impl CoopSession {
         }
     }
 
-    /// Envia a radio do carro (1 Hz) e segue a radio do motorista (de carona) ou do Host.
+    /// Sends the car radio (1 Hz) and follows the driver's radio (when riding along) or the Host's.
     fn step_radio_sync(&mut self, now: Instant, local: &LocalSnapshot) {
         if self.peers.is_empty() {
             return;
@@ -1473,7 +1473,7 @@ impl CoopSession {
                     self.last_radio_apply = now;
                 }
             }
-            // Sem radio propria (fora do carro ou desligada) o jogo nao tem o que sintonizar.
+            // With no radio of its own (outside the car or turned off) the game has nothing to tune.
             None => {}
             Some(_) => {
                 self.last_radio_apply = now;
@@ -1482,7 +1482,7 @@ impl CoopSession {
         }
     }
 
-    /// [Ctrl+F8] grava `coopStuff\veh_dump_N.txt` com todos os componentes do carro atual.
+    /// [Ctrl+F8] writes `coopStuff\veh_dump_N.txt` with all components of the current car.
     fn capture_vehicle_dump(&mut self, local: &LocalSnapshot) {
         let veh = if local.veh_ptr != 0 {
             local.veh_ptr
@@ -1490,7 +1490,7 @@ impl CoopSession {
             self.engine.read_ped_vehicle_ptr(local.ped_ptr).unwrap_or(0)
         };
         let Some(text) = self.engine.dump_vehicle_components(veh) else {
-            self.set_toast("Captura de carro: entre num carro antes de apertar Ctrl+F8.");
+            self.set_toast("Car capture: get into a car before pressing Ctrl+F8.");
             return;
         };
         let (name, path) = loop {
@@ -1505,15 +1505,15 @@ impl CoopSession {
             Ok(()) => {
                 log_core(
                     &self.cfg.stuff_dir,
-                    &format!("Captura de carro salva em {name}"),
+                    &format!("Car capture saved to {name}"),
                 );
-                self.set_toast(format!("Captura do carro salva ({name})."));
+                self.set_toast(format!("Car capture saved ({name})."));
             }
-            Err(e) => self.set_toast(format!("Falha ao salvar {name}: {e}")),
+            Err(e) => self.set_toast(format!("Failed to save {name}: {e}")),
         }
     }
 
-    /// Faz o personagem falar/xingar com voz real, envia pela rede e agenda resposta do NPC ou Parceiro!
+    /// Makes the character speak/curse with real voice, sends it over the network and schedules the NPC or Partner reply!
     fn trigger_local_speech(&mut self, now: Instant, local: &LocalSnapshot, category: u8) {
         let ok = self.engine.play_ped_speech(local.ped_ptr, category);
         self.last_speech_sent = now;
@@ -1525,7 +1525,7 @@ impl CoopSession {
                 pos: local.pos,
             }));
         }
-        // Escolhe resposta natural do NPC mais proximo (ou do Bot Parceiro se nao houver NPC!)
+        // Picks a natural reply from the nearest NPC (or the Partner Bot if there is no NPC!)
         let reply_cat = match category {
             speech_cat::INSULT | speech_cat::CURSE => speech_cat::CURSE,
             speech_cat::TAUNT => speech_cat::INSULT,
@@ -1553,12 +1553,12 @@ impl CoopSession {
             _ => "Falou!",
         };
         if ok {
-            self.set_toast(format!("[Voz] {label}"));
+            self.set_toast(format!("[Voice] {label}"));
         }
     }
 
-    /// Detecta falas naturais disparadas pelo proprio jogo (ex.: interacao com NPCs) e sincroniza pela rede,
-    /// alem de disparar respostas de voz agendadas de NPCs/Parceiro.
+    /// Detects natural lines fired by the game itself (e.g. interaction with NPCs) and syncs them over the network,
+    /// plus it triggers scheduled voice replies from NPCs/Partner.
     fn step_speech_sync(&mut self, now: Instant, local: &LocalSnapshot) {
         if let Some((npc, reply_cat, fire_at)) = self.pending_speech_reply
             && now >= fire_at
@@ -1593,20 +1593,20 @@ impl CoopSession {
     }
 
     fn contextual_action_prompt(&self, local: &LocalSnapshot) -> Option<String> {
-        // 1. Parceiro caido perto -> prompt de Revive
+        // 1. Downed partner nearby -> Revive prompt
         for (&slot, peer) in &self.peers {
             if (peer.last_state.flags & pflags::DOWNED) != 0
                 && dist_sq(local.pos, peer.last_state.pos) <= 16.0
             {
                 let name = self.peer_display_name(slot, peer.last_state.protag);
-                return Some(format!("[F11 / Y] Reanimar {name}"));
+                return Some(format!("[F11 / Y] Revive {name}"));
             }
         }
-        // 2. Bolsa / espolio / joia no chao -> prompt de Coleta
+        // 2. Bag / loot / jewel on the ground -> Pickup prompt
         if let Some(pick) = self.nearest_pickup_prompt(local.pos) {
             return Some(pick);
         }
-        // 3. Perto do carro do amigo (a pe) -> prompt de Carona Natural
+        // 3. Near the friend's car (on foot) -> Natural Ride Along prompt
         if local.veh_ptr == 0 && self.local_riding.is_none() {
             let near_car = self
                 .peers
@@ -1623,7 +1623,7 @@ impl CoopSession {
                 .min_by(|a, b| a.2.total_cmp(&b.2));
             if let Some((slot, protag, _)) = near_car {
                 let name = self.peer_display_name(slot, protag);
-                return Some(format!("[Y / F] Entrar de Carona com {name}"));
+                return Some(format!("[Y / F] Ride with {name}"));
             }
         }
         None
@@ -1639,9 +1639,9 @@ impl CoopSession {
         }
         best.map(|(d, _)| {
             let kind = match d.item_hash {
-                ITEM_BAG_OF_CASH => "Bolsa de Dinheiro",
-                ITEM_JEWELRY => "Espolio de Joias/Ouro",
-                _ => "Objeto / Espolio do Parceiro",
+                ITEM_BAG_OF_CASH => "Money Bag",
+                ITEM_JEWELRY => "Jewelry/Gold Loot",
+                _ => "Partner's Object / Loot",
             };
             if d.cash_value > 0 {
                 format!("[E / X] Pegar {kind} (+${})", d.cash_value)
@@ -1651,8 +1651,8 @@ impl CoopSession {
         })
     }
 
-    /// Joga manualmente uma bolsa de dinheiro ou espolio de joias na frente do jogador
-    /// para dividir o lucro com o parceiro (aparece no chao dele e pode ser coletado com [E]).
+    /// Manually throws a cash bag or jewel loot in front of the player
+    /// to share the profit with the partner (it appears on their ground and can be collected with [E]).
     fn drop_shared_loot(
         &mut self,
         local: &LocalSnapshot,
@@ -1667,7 +1667,7 @@ impl CoopSession {
             local.pos[2] - 0.35,
         ];
         let drop_id = self.alloc_drop_id();
-        // Usa o primeiro modelo de objeto pequeno/bolsa disponivel perto, se existir, ou 0 (marcador HUD + pickup [E])
+        // Uses the first small object/bag model available nearby, if any, or 0 (HUD marker + pickup [E])
         let model_hash64 = self
             .engine
             .scan_objects_near(local.pos, 8.0)
@@ -1699,14 +1699,14 @@ impl CoopSession {
             }));
         }
         self.set_toast(format!(
-            "{label} jogado no chao! Seu amigo ja pode pegar com [E]."
+            "{label} dropped on the ground! Your friend can pick it up with [E]."
         ));
     }
 
-    /// Sincroniza automaticamente qualquer bolsa, arma, joia ou espolio que o jogador dropar no chao
-    /// (`object_pool: 0x0abb_e2e8`), replica no chao do amigo e processa coleta com [E].
+    /// Automatically syncs any bag, weapon, jewel or loot the player drops on the ground
+    /// (`object_pool: 0x0abb_e2e8`), replicates it on the friend's ground and processes the pickup with [E].
     fn step_world_drops(&mut self, now: Instant, local: &LocalSnapshot) {
-        // 1. Coleta interativa com [E] (teclado) ou [X / Quadrado] (controle) perto de bolsa/espolio
+        // 1. Interactive pickup with [E] (keyboard) or [X / Square] (controller) near a bag/loot
         let pickup_edge =
             key_pressed(VK_E, &mut self.e_prev) || self.gamepad.just_pressed(XINPUT_GAMEPAD_X);
         if pickup_edge {
@@ -1744,16 +1744,16 @@ impl CoopSession {
                 }
                 if drop.cash_value > 0 {
                     self.set_toast(format!(
-                        "Voce pegou o espolio do chao (+${})!",
+                        "You picked up the loot from the ground (+${})!",
                         drop.cash_value
                     ));
                 } else {
-                    self.set_toast("Voce pegou o objeto/bolsa do chao!");
+                    self.set_toast("You picked up the object/bag from the ground!");
                 }
             }
         }
 
-        // 2. Spawna/localiza objetos remotos pendentes no `object_pool`
+        // 2. Spawns/locates pending remote objects in the `object_pool`
         let existing_ptrs: Vec<usize> = self
             .baseline_objects
             .iter()
@@ -1781,13 +1781,13 @@ impl CoopSession {
             }
         }
 
-        // 3. Varre `object_pool` a cada 200 ms para detectar bolsas/espolios novos dropados perto de voce
+        // 3. Scans `object_pool` every 200 ms to detect new bags/loot dropped near you
         if now.duration_since(self.last_obj_scan) < OBJECT_SCAN_INTERVAL {
             return;
         }
         self.last_obj_scan = now;
 
-        // Se e a 1a varredura ou o jogador viajou longe (> 35m), atualiza baseline para ignorar cenario estatico
+        // If this is the 1st scan or the player traveled far (> 35m), refresh the baseline to ignore static scenery
         let moved_far = self
             .baseline_origin
             .is_none_or(|orig| dist_sq(orig, local.pos) > 35.0 * 35.0);
@@ -1800,7 +1800,7 @@ impl CoopSession {
             return;
         }
 
-        // Acompanha objetos que voce mesmo dropou (movimento ou coleta pelo proprio jogo)
+        // Tracks objects you dropped yourself (movement or pickup by the game itself)
         let my_slot = self.my_slot();
         let mut removed_owned = Vec::new();
         for (&id, od) in &mut self.owned_drops {
@@ -1835,7 +1835,7 @@ impl CoopSession {
             }
         }
 
-        // Detecta objetos NOVOS que apareceram dentro de 4.5 m de voce (bolsas, armas, joias dropadas!)
+        // Detects NEW objects that appeared within 4.5 m of you (dropped bags, weapons, jewels!)
         if self.peers.is_empty() || self.owned_drops.len() >= 16 {
             return;
         }
@@ -1905,7 +1905,7 @@ impl CoopSession {
                     self.engine.set_damage_proof(local.ped_ptr, false);
                     self.engine
                         .set_ped_health(local.ped_ptr, (local.max_hp * 0.50).max(50.0));
-                    self.set_toast("Voce foi reanimado pelo parceiro!");
+                    self.set_toast("You were revived by your partner!");
                 }
             }
             CoopEvent::EntityHit {
@@ -1944,7 +1944,7 @@ impl CoopSession {
                 want_protag,
             } => {
                 self.pending_swap_from = Some((sender_slot, want_protag, now));
-                self.set_toast("Parceiro pediu troca Jason<->Lucia! [F11] para aceitar.");
+                self.set_toast("Partner requested a Jason<->Lucia swap! [F11] to accept.");
             }
             CoopEvent::SwapProtagAck {
                 accepted: true,
@@ -1957,7 +1957,7 @@ impl CoopSession {
                     Protag::from_u8(new_host_protag).partner()
                 };
                 self.engine.try_switch_protag(target);
-                self.set_toast(format!("Troca concluida: voce agora e {target:?}!"));
+                self.set_toast(format!("Swap complete: you are now {target:?}!"));
             }
             CoopEvent::CrimeReport { min_wanted, .. } if self.is_host() => {
                 if min_wanted > local.wanted {
@@ -1981,7 +1981,7 @@ impl CoopSession {
                 {
                     let _ = self.engine.play_ped_speech(peer.ped_ptr, category);
                 }
-                // Faz o NPC mais proximo reagir falando/xingando de volta!
+                // Makes the nearest NPC react by speaking/cursing back!
                 let reply_cat = match category {
                     speech_cat::INSULT | speech_cat::CURSE => speech_cat::CURSE,
                     speech_cat::TAUNT => speech_cat::INSULT,
@@ -2030,7 +2030,7 @@ impl CoopSession {
                 );
                 if cash_value > 0 {
                     self.set_toast(format!(
-                        "Parceiro jogou espolio no chao (+${cash_value})! Chegue perto e aperte [E]."
+                        "Partner dropped loot on the ground (+${cash_value})! Get close and press [E]."
                     ));
                 }
             }
@@ -2277,7 +2277,7 @@ impl CoopSession {
             }
             if peer.ped_ptr == 0 && now.duration_since(self.last_spawn_at) >= SPAWN_COOLDOWN {
                 let want_protag = Protag::from_u8(peer.last_state.protag);
-                // Primeiro tenta reaproveitar a Lucia/Jason da historia se ja estiver viva na cena!
+                // First tries to reuse the story's Lucia/Jason if already alive in the scene!
                 let story_ped = self
                     .engine
                     .find_story_partner_ped(local_ped, peer.last_state.pos, want_protag)
@@ -2297,7 +2297,7 @@ impl CoopSession {
                     self.last_spawn_at = now;
                     log_core(
                         &self.cfg.stuff_dir,
-                        &format!("Parceiro da historia reaproveitado (slot {slot}) em {ped:#x}"),
+                        &format!("Story partner reused (slot {slot}) at {ped:#x}"),
                     );
                 } else {
                     let model = match want_protag {
@@ -2328,7 +2328,7 @@ impl CoopSession {
                         log_core(
                             &self.cfg.stuff_dir,
                             &format!(
-                                "Puppet do parceiro (slot {slot}) criado em {ped:#x} (outfit={oh:#x}, handle={:#x}:{:#x})",
+                                "Partner's puppet (slot {slot}) created at {ped:#x} (outfit={oh:#x}, handle={:#x}:{:#x})",
                                 sh[0], sh[1]
                             ),
                         );
@@ -2341,7 +2341,7 @@ impl CoopSession {
                 {
                     peer.script_handle = h.0;
                 }
-                // Atualiza roupa do parceiro ao vivo se ele trocou de outfit!
+                // Updates the partner's clothes live if they changed outfit!
                 if !peer.story_owned
                     && peer.last_state.outfit_hash != 0
                     && peer.last_state.outfit_hash != peer.applied_outfit
@@ -2381,11 +2381,11 @@ impl CoopSession {
                     .unwrap_or_else(|| match Protag::from_u8(peer.last_state.protag) {
                         Protag::Jason => "Jason".into(),
                         Protag::Lucia => "Lucia".into(),
-                        Protag::Custom => format!("Parceiro {slot}"),
+                        Protag::Custom => format!("Partner {slot}"),
                     });
                 let dist_m = dist_sq(local.pos, peer.last_state.pos).sqrt().round() as i32;
 
-                // Caso A: Amigo esta de CARONA no NOSSO carro local (ZERO carro duplicado!)
+                // Case A: Friend is riding as a PASSENGER in OUR local car (ZERO duplicated car!)
                 let riding_my_car = peer.last_state.riding_slot == my_slot
                     && peer.last_state.veh_seat >= 0
                     && local_veh != 0
@@ -2405,9 +2405,9 @@ impl CoopSession {
 
                     if script_bridge::is_active() && peer.script_handle != [0, 0] {
                         let tag = if is_downed {
-                            format!("{base_name} [CAIDO]")
+                            format!("{base_name} [DOWNED]")
                         } else {
-                            format!("{base_name} [CARONA]")
+                            format!("{base_name} [PASSENGER]")
                         };
                         script_bridge::upsert_puppet_order(
                             peer.ped_ptr,
@@ -2428,7 +2428,7 @@ impl CoopSession {
                     continue;
                 }
 
-                // Caso B: Amigo dirigindo o proprio carro (ou outro carro que nao o nosso)
+                // Case B: Friend driving their own car (or another car that is not ours)
                 let peer_in_veh = (peer.last_state.flags & pflags::IN_VEHICLE) != 0
                     && peer.last_state.veh_model != 0
                     && peer.last_state.veh_seat == SEAT_DRIVER;
@@ -2479,7 +2479,7 @@ impl CoopSession {
                         (peer.last_state.flags & pflags::SIREN_ON) != 0,
                     );
                     if script_bridge::is_active() && peer.script_handle != [0, 0] {
-                        let tag = format!("{base_name} [CARRO] • {dist_m}m");
+                        let tag = format!("{base_name} [CAR] • {dist_m}m");
                         script_bridge::upsert_puppet_order(
                             peer.ped_ptr,
                             PuppetOrder {
@@ -2497,7 +2497,7 @@ impl CoopSession {
                         );
                     }
                 } else {
-                    // Caso C: Amigo a pe — caminhada/corrida/agachar/pular/mirar/atirar reais!
+                    // Case C: Friend on foot, real walk/run/crouch/jump/aim/shoot!
                     let (pos, h) = peer.glide.sample(now);
                     let mut vel = peer.glide.velocity();
                     if vel[0].hypot(vel[1]) < 0.1 {
@@ -2519,20 +2519,20 @@ impl CoopSession {
                         && (err_3d > 0.2 || dh.abs() > 0.45)
                         && err_3d <= 0.6
                     {
-                        // Parado e quase no lugar: so o ajuste fino de ponto e direcao. Mais longe
-                        // ele anda ate la (encaixar de longe fazia o boneco deslizar).
+                        // Standing and almost in place: only fine adjustment of position and heading. Farther
+                        // out they walk there (snapping from afar made the body slide).
                         self.engine.move_ped(peer.ped_ptr, pos, [0.0; 3], h, false);
                     } else if speed_xy > 0.35
                         && err_3d > 6.0
                         && now.duration_since(peer.last_path_fix) >= Duration::from_millis(1500)
                     {
-                        // Correndo e muito fora da trilha: um puxao raro. Puxar todo quadro (o boneco
-                        // sempre fica uns metros atras da posicao prevista) quebrava o passo.
+                        // Running and well off the path: a rare pull. Pulling every frame (the body
+                        // always stays a few meters behind the predicted position) broke the stride.
                         peer.last_path_fix = now;
                         self.engine.move_ped(peer.ped_ptr, pos, vel, h, false);
                     }
                     if err_3d > 10.0 {
-                        // Ja teleportado acima; as tarefas recomecam no proximo quadro.
+                        // Already teleported above; the tasks restart on the next frame.
                     } else if script_bridge::is_active() && peer.script_handle != [0, 0] {
                         let moving = speed_xy > 0.35 || err_3d > 0.6;
                         let run_spd = if (peer.last_state.flags & pflags::SPRINTING) != 0
@@ -2567,7 +2567,7 @@ impl CoopSession {
                         let crouch = (peer.last_state.flags & pflags::CROUCHED) != 0;
                         let cover_at = (in_cover && speed_xy <= 0.6).then_some(pos);
                         let tag = if is_downed {
-                            format!("{base_name} [CAIDO - F11/Y] • {dist_m}m")
+                            format!("{base_name} [DOWNED - F11/Y] • {dist_m}m")
                         } else {
                             format!("{base_name} • {dist_m}m")
                         };
@@ -2626,7 +2626,7 @@ impl CoopSession {
         let mut hit_events: Vec<CoopEvent> = Vec::new();
 
         for rep in self.npc_slots.values_mut() {
-            // Replica apenas NPCs/Policiais a pe (nao usa spawn_cheat_vehicle em rajada no Cliente!)
+            // Replicates only NPCs/Police on foot (does not use spawn_cheat_vehicle in bursts on the Client!)
             if rep.last_snap.kind != ekind::PED && rep.last_snap.kind != ekind::COP_PED {
                 continue;
             }
@@ -2658,7 +2658,7 @@ impl CoopSession {
 
             let host_dead = (rep.last_snap.flags & eflags::DEAD) != 0 || rep.last_snap.hp <= 0;
             if host_dead {
-                // Uma vez so: zerar a vida de um ped ja morto a cada quadro derrubava o jogo.
+                // Only once: zeroing the health of an already dead ped every frame crashed the game.
                 if rep.last_hp != 0.0 {
                     let (cur, _) = self.engine.ped_health(rep.ped_ptr);
                     if cur > 0.5 {
@@ -2675,7 +2675,7 @@ impl CoopSession {
                 rep.equipped_weapon = rep.last_snap.weapon;
             }
 
-            // Deteccao real de dano baseada no HP nativo do ped (ZERO falso positivo de TRAP_HEALTH!)
+            // Real damage detection based on the ped's native HP (ZERO TRAP_HEALTH false positives!)
             let (cur_hp, _) = self.engine.ped_health(rep.ped_ptr);
             if rep.last_hp < 0.0 {
                 rep.last_hp = cur_hp;
@@ -2741,7 +2741,7 @@ impl CoopSession {
         }
         log_core(
             &self.cfg.stuff_dir,
-            "coop_core v1.4.10 encerrado com seguranca.",
+            "coop_core v1.4.10 shut down cleanly.",
         );
     }
 }

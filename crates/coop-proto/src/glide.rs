@@ -1,16 +1,16 @@
-//! Interpolacao continua por segmento entre os dois ultimos pacotes (`Glide`)
-//! e projecao `carrot(metres)` para manter `TASK_GO_STRAIGHT_TO_COORD` andando
-//! naturalmente sem T-pose nem paradas bruscas.
+//! Continuous per-segment interpolation between the two latest packets (`Glide`)
+//! and `carrot(metres)` projection to keep `TASK_GO_STRAIGHT_TO_COORD` walking
+//! naturally, with no T-pose and no abrupt stops.
 
 use std::f32::consts::TAU;
 use std::time::Instant;
 
 const LEAD: f32 = 0.25;
-/// Quanto tempo a previsao pela velocidade continua sem pacote novo.
+/// How long the velocity prediction keeps going without a new packet.
 const MAX_EXTRAPOLATE: f32 = 0.30;
-/// Tempo para dissolver o erro entre a posicao mostrada e a recebida.
+/// Time to dissolve the error between the shown position and the received one.
 const BLEND: f32 = 0.15;
-/// Erro acima disto nao e suavizado (pulo de verdade / teleporte).
+/// Error above this is not smoothed (a real jump / teleport).
 const MAX_BLEND_ERR: f32 = 3.0;
 
 #[derive(Debug, Clone, Copy)]
@@ -22,9 +22,9 @@ pub struct Glide {
     pub at: Instant,
     pub span: f32,
     pub seen: bool,
-    /// Velocidade real informada pelo jogo de quem enviou (`push_state`).
+    /// Real velocity reported by the sender game (`push_state`).
     pub vel: Option<[f32; 3]>,
-    /// Erro da posicao mostrada no instante do pacote, dissolvido em `BLEND`.
+    /// Error of the shown position at the packet instant, dissolved over `BLEND`.
     pub offset: [f32; 3],
 }
 
@@ -55,8 +55,8 @@ impl Glide {
         self.seen = true;
     }
 
-    /// Pacote com a velocidade real: previsao pela velocidade (*dead reckoning*) e o erro
-    /// da posicao que ja estava na tela dissolvido em `BLEND`, sem degrau.
+    /// Packet with the real velocity: velocity prediction (*dead reckoning*) and the error
+    /// of the position already on screen dissolved over `BLEND`, with no step.
     pub fn push_state(&mut self, pos: [f32; 3], heading: f32, vel: [f32; 3], now: Instant) {
         let shown = self.seen.then(|| self.sample(now).0);
         self.push_packet(pos, heading, now);
@@ -121,8 +121,8 @@ impl Glide {
         (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
     }
 
-    /// Projeta um alvo `metres` (ex.: 30 m) a frente na direcao horizontal do deslocamento,
-    /// impedindo que `TASK_GO_STRAIGHT_TO_COORD` conclua e pare a animacao de caminhada.
+    /// Projects a target `metres` (e.g. 30 m) ahead along the horizontal direction of travel,
+    /// preventing `TASK_GO_STRAIGHT_TO_COORD` from completing and stopping the walking animation.
     pub fn carrot(&self, metres: f32) -> Option<[f32; 3]> {
         let (dx, dy) = match self.vel {
             Some(v) => (v[0], v[1]),
@@ -172,17 +172,17 @@ mod tests {
         let t0 = Instant::now();
         let mut g = Glide::new([0.0; 3], 0.0, t0);
         g.push_state([0.0; 3], 0.0, [5.0, 0.0, 0.0], t0);
-        // 100 ms depois sem pacote: previsto 0.5 m a frente.
+        // 100 ms later with no packet: predicted 0.5 m ahead.
         let (p, _) = g.sample(t0 + Duration::from_millis(100));
         assert!((p[0] - 0.5).abs() < 0.01);
-        // Pacote chega 0.2 m atras do mostrado: a tela nao pula, dissolve em 150 ms.
+        // Packet arrives 0.2 m behind what is shown: the screen does not jump, it dissolves over 150 ms.
         let t1 = t0 + Duration::from_millis(100);
         g.push_state([0.3, 0.0, 0.0], 0.0, [5.0, 0.0, 0.0], t1);
         let (p, _) = g.sample(t1);
         assert!((p[0] - 0.5).abs() < 0.01);
         let (p, _) = g.sample(t1 + Duration::from_millis(200));
         assert!((p[0] - (0.3 + 1.0)).abs() < 0.01);
-        // Parado alem do limite: nao corre para o infinito.
+        // Stopped beyond the limit: it does not run off to infinity.
         let (p, _) = g.sample(t1 + Duration::from_secs(5));
         assert!((p[0] - (0.3 + 1.5)).abs() < 0.01);
     }

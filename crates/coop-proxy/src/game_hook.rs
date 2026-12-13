@@ -1,6 +1,6 @@
-//! Deteccao segura de `game_base` (`game_scarlett_master.exe` 1.0.2.1) e
-//! instalacao do hook `E8` em `main_tick_callsite` com relay-stub ±2 GiB e
-//! encadeamento automatico (coexistencia com outros mods).
+//! Safe detection of `game_base` (`game_scarlett_master.exe` 1.0.2.1) and
+//! installation of the `E8` hook at `main_tick_callsite` with a ±2 GiB relay-stub and
+//! automatic chaining (coexistence with other mods).
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -78,7 +78,7 @@ pub fn set_core_tick_callback(cb: Option<CoreTickFn>) {
 
 fn read_mem(addr: usize, buf: &mut [u8]) -> bool {
     let mut read = 0usize;
-    // SAFETY: ReadProcessMemory valida paginas inacessiveis sem gerar access violation.
+    // SAFETY: ReadProcessMemory validates inaccessible pages without raising an access violation.
     let ok = unsafe {
         ReadProcessMemory(
             GetCurrentProcess(),
@@ -116,7 +116,7 @@ fn verify_candidate_base(base: usize) -> bool {
     }
     let ts = u32::from_le_bytes(pe[8..12].try_into().unwrap());
 
-    // Validacao principal: main_tick_callsite intacto OU timestamp 1.0.2.1 + pause_safe_tick intacto
+    // Primary validation: main_tick_callsite intact OR 1.0.2.1 timestamp + pause_safe_tick intact
     let main_ok = read_call_target(base + MAIN_TICK_CALLSITE) == Some(base + MAIN_TICK_ORIG_TARGET);
     let pause_ok = read_call_target(base + PAUSE_TICK_CALLSITE) == Some(base + PAUSE_TICK_ORIG_TARGET);
     let main_is_e8 = read_call_target(base + MAIN_TICK_CALLSITE).is_some();
@@ -124,10 +124,10 @@ fn verify_candidate_base(base: usize) -> bool {
     main_ok || (main_is_e8 && (pause_ok || ts == EXPECTED_PE_TIMESTAMP))
 }
 
-/// Varre o espaco virtual do processo (incluindo mapeamentos dinamicos do LarpCity)
-/// e devolve o endereco base de `game_scarlett_master.exe` 1.0.2.1.
+/// Scans the virtual address space of the process (including dynamic LarpCity mappings)
+/// and returns the base address of `game_scarlett_master.exe` 1.0.2.1.
 pub fn find_game_base() -> Option<usize> {
-    // Probe O(1) na base preferencial
+    // O(1) probe at the preferred base
     if verify_candidate_base(0x1_4000_0000) {
         return Some(0x1_4000_0000);
     }
@@ -137,7 +137,7 @@ pub fn find_game_base() -> Option<usize> {
     let max_addr: usize = 0x0000_7FFF_FFFF_0000;
 
     while addr < max_addr {
-        // SAFETY: mbi e valido e do tamanho exato de MEMORY_BASIC_INFORMATION.
+        // SAFETY: mbi is valid and has the exact size of MEMORY_BASIC_INFORMATION.
         let ret = unsafe {
             VirtualQuery(
                 addr as *const c_void,
@@ -163,7 +163,7 @@ pub fn find_game_base() -> Option<usize> {
     None
 }
 
-/// Aloca um stub de 14 bytes (`jmp qword ptr [rip+0]; <abs64>`) dentro de ±1.5 GiB de `near`.
+/// Allocates a 14 byte stub (`jmp qword ptr [rip+0]; <abs64>`) within ±1.5 GiB of `near`.
 fn alloc_near_relay_stub(near: usize, abs_target: usize) -> Option<usize> {
     let step: usize = 0x1_0000; // 64 KiB
     let max_dist: usize = 0x5000_0000; // 1.25 GiB (bem dentro do rel32 de ±2 GiB)
@@ -173,7 +173,7 @@ fn alloc_near_relay_stub(near: usize, abs_target: usize) -> Option<usize> {
             if !(0x1000_0000..0x0000_7FFF_F000_0000).contains(&cand) {
                 continue;
             }
-            // SAFETY: solicita alocacao de pagina executavel livre; falha limpa se ocupada.
+            // SAFETY: requests a free executable page; fails cleanly if it is taken.
             let p = unsafe {
                 VirtualAlloc(
                     cand as *mut c_void,
@@ -186,7 +186,7 @@ fn alloc_near_relay_stub(near: usize, abs_target: usize) -> Option<usize> {
                 let stub = p as *mut u8;
                 let dist = (p as isize) - (near as isize);
                 if dist.abs() < 0x7000_0000 {
-                    // SAFETY: pagina recem alocada como RWX de 64 bytes.
+                    // SAFETY: page just allocated as 64 bytes of RWX.
                     unsafe {
                         // ff 25 00 00 00 00 = jmp qword ptr [rip + 0]
                         *stub.add(0) = 0xFF;
@@ -210,11 +210,11 @@ fn alloc_near_relay_stub(near: usize, abs_target: usize) -> Option<usize> {
     None
 }
 
-/// Trampolim executado na main thread do jogo em todo tick (preserva retorno original).
+/// Trampoline run on the game main thread on every tick (preserves the original return).
 extern "C" fn main_tick_trampoline(a1: usize, a2: usize, a3: usize, a4: usize) -> usize {
     let orig = ORIG_MAIN_TICK_FN.load(Ordering::Acquire);
     let ret = if orig != 0 {
-        // SAFETY: chama a funcao original do jogo (ou o hook encadeado anterior).
+        // SAFETY: calls the original game function (or the previously chained hook).
         let f: extern "C" fn(usize, usize, usize, usize) -> usize =
             unsafe { std::mem::transmute(orig) };
         f(a1, a2, a3, a4)
@@ -225,19 +225,19 @@ extern "C" fn main_tick_trampoline(a1: usize, a2: usize, a3: usize, a4: usize) -
     let cb = CORE_TICK_CB.load(Ordering::Acquire);
     let base = HOOKED_BASE.load(Ordering::Acquire);
     if cb != 0 && base != 0 {
-        // SAFETY: `cb` e um ponteiro valido registrado por `loader.rs` enquanto `coop_core.dll` esta carregada.
+        // SAFETY: `cb` is a valid pointer registered by `loader.rs` while `coop_core.dll` is loaded.
         let f: CoreTickFn = unsafe { std::mem::transmute(cb) };
         f(base);
     }
     ret
 }
 
-/// Instala o hook `E8` no `main_tick_callsite` do jogo.
+/// Installs the `E8` hook at the game `main_tick_callsite`.
 pub fn install_main_tick_hook(game_base: usize) -> Result<usize, &'static str> {
     let callsite = game_base + MAIN_TICK_CALLSITE;
-    let prev_target = read_call_target(callsite).ok_or("callsite nao contem opcode 0xE8")?;
+    let prev_target = read_call_target(callsite).ok_or("callsite does not contain opcode 0xE8")?;
     let relay = alloc_near_relay_stub(callsite, main_tick_trampoline as *const () as usize)
-        .ok_or("falha ao alocar stub ±2 GiB")?;
+        .ok_or("failed to allocate stub within +/-2 GiB")?;
 
     let rel = (relay as isize) - ((callsite + 5) as isize);
     let rel32 = i32::try_from(rel).map_err(|_| "distancia do stub excede rel32")?;
@@ -246,10 +246,10 @@ pub fn install_main_tick_hook(game_base: usize) -> Result<usize, &'static str> {
     HOOKED_BASE.store(game_base, Ordering::Release);
 
     let mut old_prot = 0u32;
-    // SAFETY: altera protecao apenas dos 5 bytes da instrucao CALL rel32, reescreve e restaura.
+    // SAFETY: changes the protection of only the 5 bytes of the CALL rel32 instruction, rewrites and restores.
     unsafe {
         if VirtualProtect(callsite as *mut c_void, 5, PAGE_EXECUTE_READWRITE, &mut old_prot) == 0 {
-            return Err("VirtualProtect falhou no callsite");
+            return Err("VirtualProtect failed at callsite");
         }
         let dst = callsite as *mut u8;
         *dst = 0xE8;
